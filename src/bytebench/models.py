@@ -113,8 +113,10 @@ class _ForcedBytes(LogitsProcessor):
 
     The model still picks the plain or the fused-boundary id of each gold byte, so boundaries come
     from the decoding head (no lookahead), as in real generation. Records the log-probability of
-    each gold byte (plain + fused), whether greedy decoding would have picked it, and the greedy
-    byte after the gold. Bolmo's first decoding step re-emits the last prompt byte, so it is skipped.
+    each gold byte (plain + fused), whether greedy decoding would have picked it, the greedy byte,
+    whether the decoder ends a patch at the gold byte (fused id more probable than plain), and the
+    greedy byte after the gold. Bolmo's first decoding step re-emits the last prompt byte, so it is
+    skipped.
     """
 
     def __init__(self, gold_ids: list[int], offset: int, eos_id: int):
@@ -122,6 +124,8 @@ class _ForcedBytes(LogitsProcessor):
         self.calls = 0
         self.logps: list[float] = []
         self.hits: list[bool] = []
+        self.greedy: list[int] = []
+        self.patch_ends: list[bool] = []
         self.after: int | None = None
 
     def __call__(self, input_ids, scores):
@@ -138,6 +142,8 @@ class _ForcedBytes(LogitsProcessor):
             b = self.gold[k] - off
             self.logps.append(float(byte_logp[b]))
             self.hits.append(greedy == b)
+            self.greedy.append(greedy)
+            self.patch_ends.append(bool(logp[fused + b] > logp[off + b]))  # greedy picks the larger
             mask[0, off + b] = 0
             mask[0, fused + b] = 0
         else:
@@ -233,20 +239,62 @@ class LoadedModel:
         emit the gold bytes while the model still chooses its patch boundaries.
         """
         if self.is_byte:
-            return self._score_gold_forced(prompt, continuation)
-        ctx = self.tokenizer(prompt, add_special_tokens=True)["input_ids"]
-        cont = self.encode(continuation)
-        ids = torch.tensor([ctx + cont + self.encode("\n")], device=self.device)
+            f = self._force_bytes(prompt, continuation)
+            return _gold_result(-sum(f.logps), continuation, all(f.hits), f.after == ord("\n"))
+        cont, logp = self._subword_logp(prompt, continuation)
         target = torch.tensor(cont, device=self.device)
-        # Rows predict each continuation token, plus one extra row for the token after it.
-        rows = self.model(ids).logits[0, len(ctx) - 1 : len(ctx) + len(cont)].float()
-        logp = torch.log_softmax(rows, dim=-1)
         gold_logp = logp[:-1].gather(1, target[:, None])[:, 0]
         greedy = logp[:-1].argmax(-1)
         stops = self.tokenizer.decode([int(logp[-1].argmax())]).startswith("\n")
         return _gold_result(float(-gold_logp.sum()), continuation, bool((greedy == target).all()), stops)
 
-    def _score_gold_forced(self, prompt: str, continuation: str) -> dict:
+    @torch.no_grad()
+    def trace_gold(self, prompt: str, continuation: str) -> dict:
+        """Per-unit view of the same computation as ``score_gold`` (batch size 1).
+
+        ``units``: [start, end) UTF-8 byte offsets of each unit in ``continuation`` (one byte on
+        byte models, one token on subword models); ``hit``: greedy decoding would produce the unit;
+        ``logp``; ``greedy``: the greedy unit as text; ``patch_end``: the unit ends a patch (byte
+        models: the decoder's own boundary choice; subword models: always True); ``after``: the
+        greedy unit after the gold.
+        """
+        if self.is_byte:
+            f = self._force_bytes(prompt, continuation)
+            show = lambda b: bytes([b]).decode("utf-8", errors="backslashreplace")  # noqa: E731
+            return {
+                "units": [[i, i + 1] for i in range(len(f.logps))],
+                "hit": f.hits,
+                "logp": f.logps,
+                "greedy": [show(b) for b in f.greedy],
+                "patch_end": f.patch_ends,
+                "after": show(f.after) if f.after is not None else None,
+            }
+        cont, logp = self._subword_logp(prompt, continuation)
+        enc = self.tokenizer(continuation, add_special_tokens=False, return_offsets_mapping=True)
+        if enc["input_ids"] != cont:
+            raise RuntimeError("offset mapping does not match the scored tokens")
+        to_byte = [0]
+        for ch in continuation:
+            to_byte.append(to_byte[-1] + len(ch.encode("utf-8")))
+        greedy = logp.argmax(-1).tolist()
+        return {
+            "units": [[to_byte[s], to_byte[e]] for s, e in enc["offset_mapping"]],
+            "hit": [g == t for g, t in zip(greedy, cont)],
+            "logp": [float(logp[i, t]) for i, t in enumerate(cont)],
+            "greedy": [self.tokenizer.decode([g]) for g in greedy[:-1]],
+            "patch_end": [True] * len(cont),
+            "after": self.tokenizer.decode([greedy[-1]]),
+        }
+
+    def _subword_logp(self, prompt: str, continuation: str) -> tuple[list[int], torch.Tensor]:
+        """Continuation token ids and log-probability rows: one row per token, plus one for the next token."""
+        ctx = self.tokenizer(prompt, add_special_tokens=True)["input_ids"]
+        cont = self.encode(continuation)
+        ids = torch.tensor([ctx + cont + self.encode("\n")], device=self.device)
+        rows = self.model(ids).logits[0, len(ctx) - 1 : len(ctx) + len(cont)].float()
+        return cont, torch.log_softmax(rows, dim=-1)
+
+    def _force_bytes(self, prompt: str, continuation: str) -> _ForcedBytes:
         from transformers import LogitsProcessorList
 
         tok = self.tokenizer
@@ -263,8 +311,7 @@ class LoadedModel:
         produced = tok.decode(row, skip_special_tokens=True)
         if len(forcer.logps) != len(gold) or not produced.startswith(continuation):
             raise RuntimeError(f"forced decoding went out of step: {produced!r} vs {continuation!r}")
-        stops = forcer.after == ord("\n")
-        return _gold_result(-sum(forcer.logps), continuation, all(forcer.hits), stops)
+        return forcer
 
     @torch.no_grad()
     def time_prefill(self, prompt: str, repeats: int = 5, warmup: int = 2) -> list[float]:
@@ -287,18 +334,32 @@ class LoadedModel:
         if not self.is_byte:
             return None
         try:
-            self._free_byte_caches()
-            ids = self.encode(text)
-            expanded = torch.tensor([self.tokenizer.expand_byte_ids(ids)], device=self.device)
-            input_ids = torch.tensor([ids], device=self.device)
-            mask = self.model.model.prefill_boundary_prediction_forward(
-                input_ids,
-                expanded_input_ids=expanded,
-                sequence_start_indices=torch.zeros(1, dtype=torch.long, device=self.device),
-            )
-            return int(mask[0, : len(ids)].sum())
+            return sum(self.prefill_patch_ends(text))
         except Exception:  # experimental; the remote code may change
             return None
+
+    @torch.no_grad()
+    def prefill_patch_ends(self, text: str, add_bos: bool = False) -> list[bool]:
+        """Bolmo's prefill boundary mask: one flag per UTF-8 byte of ``text``, True if the byte ends a patch.
+
+        With ``add_bos`` the input starts with BOS, as in ``generate``; the BOS flag is not returned.
+        The boundary predictor looks one byte ahead, so the last byte is never marked.
+        """
+        if not self.is_byte:
+            raise ValueError("prefill patches exist only for byte models")
+        self._free_byte_caches()
+        ids = self.tokenizer(text, add_special_tokens=add_bos)["input_ids"]
+        expanded = torch.tensor([self.tokenizer.expand_byte_ids(ids)], device=self.device)
+        mask = self.model.model.prefill_boundary_prediction_forward(
+            torch.tensor([ids], device=self.device),
+            expanded_input_ids=expanded,
+            sequence_start_indices=torch.zeros(1, dtype=torch.long, device=self.device),
+        )
+        flags = mask[0, : len(ids)].tolist()
+        n_bytes = len(text.encode("utf-8"))
+        if len(flags) - n_bytes not in (0, 1) or (add_bos and len(flags) != n_bytes + 1):
+            raise RuntimeError(f"{len(flags)} positions for {n_bytes} bytes")
+        return [bool(x) for x in flags[len(flags) - n_bytes :]]
 
     def unload(self) -> None:
         del self.model
