@@ -1,0 +1,44 @@
+# Matched triplets: parent (subword) -> stage1 (byte interface only, parent Transformer frozen)
+# -> final (byte interface plus Stage-2 training, which includes CUTE-style data).
+#
+# Every model is pinned to a commit (`revision`), checked with the Hugging Face API on 2026-10-13
+# (scripts/check_repos.py warns when upstream moves). These are the revisions the smoke tests used.
+# On 2026-10-07 Ai2 re-exported Bolmo-1B and Bolmo-7B ("Re-export with updated config and
+# tokenizer"): the weights did not change, but config.json and the modeling/tokenization code did.
+
+triplets:
+  bolmo1b:
+    parent: {repo: allenai/OLMo-2-0425-1B, kind: subword, revision: a1847dff35000b4271fa70afc5db10fd29fedbdf}
+    stage1: {repo: allenai/Bolmo-1B-Stage1, kind: byte, revision: c5ac3c1b61f925518a1e5dbb4ea4ee67f38f1050}
+    final: {repo: allenai/Bolmo-1B, kind: byte, revision: 452690a8cfab1dd1ec27b74f2667632f17a21b46}
+    notes: >
+      ~5.9 GB float32 per byte model; fits a 16 GB T4. Source tokenizer allenai/dolma2-tokenizer
+      has no Unicode normalizer.
+
+  bwen8b:
+    parent: {repo: Qwen/Qwen3-8B-Base, kind: subword, revision: 49e3418fbbbca6ecbdf9608b4d22e5a407081db4}
+    stage1: {repo: allenai/Bwen-8B-Stage1, kind: byte, revision: 854da622962867062be79bc750172cd0a3f6c2a8}
+    final: {repo: allenai/Bwen-8B, kind: byte, revision: b2644f7827c21c3276d70cb82e6558aa03b9670e}
+    notes: >
+      ~33 GB float32 download. Needs an Ampere GPU (A100/L4) in bfloat16. The Qwen tokenizer applies
+      NFC, and Bwen inherits it, so canonical-equivalent Unicode perturbations are invisible to both.
+
+  bolmo7b:
+    parent: {repo: allenai/Olmo-3-1025-7B, kind: subword, revision: a81bae42db3975be1671e27b9c9a56da1a9f980f}
+    stage1: {repo: allenai/Bolmo-7B-Stage1, kind: byte, revision: 36da45293c742c597728e2d0f3498ac10667188b}
+    final: {repo: allenai/Bolmo-7B, kind: byte, revision: 11586e083d5f02977045893f3a0f38e41fba1d0a}
+
+  blama8b:
+    parent: {repo: meta-llama/Meta-Llama-3-8B, kind: subword, revision: 8cde5ca8380496c9a6cc7ef3a8b46a0372a1d920}
+    stage1: {repo: allenai/Llama-3-Blama-8B-Stage1, kind: byte, revision: 7a0850645208bb3109db9bd4a480517d89b655af}
+    final: {repo: allenai/Llama-3-Blama-8B, kind: byte, revision: 1349fc101b0c25b060e2912b9cc6a7ce82c50be3}
+    notes: >
+      Old names allenai/Llama-B-8B(-Stage1) redirect here. Blama is not gated, but its tokenizer loads
+      meta-llama/Meta-Llama-3-8B, which is gated: accept the Llama 3 license and run `hf auth login`.
+
+# The byte models' tokenizer code loads these repos at their latest commit; it cannot be pinned
+# from outside. Record the commits used, and let scripts/check_repos.py warn if they move.
+source_tokenizers:
+  allenai/dolma2-tokenizer: 5292e5d6c0f40b67cc765fe41bec991cf4345b5c
+  Qwen/Qwen3-8B: b968826d9c46dd6066d109eabc6255188de91218
+  meta-llama/Meta-Llama-3-8B: 8cde5ca8380496c9a6cc7ef3a8b46a0372a1d920
