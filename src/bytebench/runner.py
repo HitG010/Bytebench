@@ -1,0 +1,94 @@
+"""Run one loaded model over examples and append one JSONL record per (example, mode).
+
+Runs resume: records whose key is already in the output file are skipped.
+"""
+
+from __future__ import annotations
+
+import sys
+from pathlib import Path
+from typing import Iterable, Sequence
+
+from .metrics import clean_prediction, score
+from .prompts import build_prompt, select_shots
+from .schema import Example, read_jsonl, write_jsonl
+
+
+def output_path(out_dir: str | Path, model_name: str, task: str) -> Path:
+    return Path(out_dir) / task / f"{model_name}.jsonl"
+
+
+def byte_budget(gold: str, factor: float, extra: int) -> int:
+    """Output cap in UTF-8 bytes. The same cap applies to byte and subword models."""
+    return int(factor * len(gold.encode("utf-8"))) + extra
+
+
+def _done_keys(path: Path) -> set[str]:
+    if not path.exists():
+        return set()
+    return {f"{r['key']}|{r['mode']}" for r in read_jsonl(path)}
+
+
+def run_model(
+    lm,  # bytebench.models.LoadedModel
+    examples: Iterable[Example],
+    shot_pool: Sequence[Example],
+    out_path: str | Path,
+    modes: Sequence[str] = ("copy",),
+    n_shots: int = 4,
+    shot_seed: int = 13,
+    batch_size: int = 1,
+    stop: str = "\n",
+    budget_factor: float = 2.0,
+    budget_extra: int = 8,
+    log_every: int = 100,
+) -> int:
+    out_path = Path(out_path)
+    done = _done_keys(out_path)
+    jobs = [(ex, m) for ex in examples for m in modes if f"{ex.key}|{m}" not in done]
+    print(f"[{lm.spec.name}] {len(jobs)} jobs to run, {len(done)} already done -> {out_path}", file=sys.stderr)
+
+    n_written = 0
+    for start in range(0, len(jobs), batch_size):
+        batch = jobs[start : start + batch_size]
+        prompts = [build_prompt(ex, select_shots(shot_pool, ex, n_shots, shot_seed), m) for ex, m in batch]
+        budgets = [byte_budget(ex.gold(m), budget_factor, budget_extra) for ex, m in batch]
+        out = lm.generate(prompts, max_new_bytes=max(budgets), stop=stop)
+
+        records = []
+        for (ex, mode), prompt, raw, budget in zip(batch, prompts, out.texts, budgets):
+            pred = clean_prediction(raw, stop=stop, max_bytes=budget)
+            gold = ex.gold(mode)
+            records.append({
+                "model": lm.spec.name,
+                "triplet": lm.spec.triplet,
+                "role": lm.spec.role,
+                "kind": lm.spec.kind,
+                "revision": getattr(lm.spec, "revision", None),
+                "key": ex.key,
+                "id": ex.id,
+                "task": ex.task,
+                "slot": ex.slot,
+                "lang": ex.meta.get("lang"),
+                "perturbation": ex.perturbation,
+                "rate": ex.rate,
+                "target": ex.target,
+                "seed": ex.seed,
+                "changed": ex.meta.get("changed", False),
+                "mode": mode,
+                "gold": gold,
+                "pred": pred,
+                "raw": raw,
+                **score(pred, gold),
+                "context_bytes": len(ex.context.encode("utf-8")),
+                "context_units": lm.n_units(ex.context),
+                "prompt_bytes": len(prompt.encode("utf-8")),
+                "prompt_units": lm.n_units(prompt),
+                "budget_bytes": budget,
+                "batch_size": len(batch),
+                "batch_seconds": out.seconds,
+            })
+        n_written += write_jsonl(out_path, records, append=True)
+        if n_written % log_every < len(batch):
+            print(f"[{lm.spec.name}] {n_written}/{len(jobs)}", file=sys.stderr)
+    return n_written

@@ -1,0 +1,143 @@
+from dataclasses import dataclass
+
+import numpy as np
+import pytest
+
+from bytebench.data import generate_identifiers
+from bytebench.metrics import clean_prediction, levenshtein, score, truncate_utf8
+from bytebench.prompts import build_prompt, select_shots
+from bytebench.runner import byte_budget, run_model
+from bytebench.schema import read_jsonl
+from bytebench.stats import diff_in_diff, holm, mcnemar_exact
+
+
+# --- data -------------------------------------------------------------------------------
+
+def test_identifiers_are_unique_and_unambiguous():
+    exs = generate_identifiers(200, seed=5)
+    assert len(exs) == 200
+    assert len({e.span for e in exs}) == 200
+    assert all(e.context.count(e.span) == 1 for e in exs)
+    assert all(e.span == e.canonical for e in exs)
+    assert len({e.slot for e in exs}) == 9
+    assert generate_identifiers(50, seed=5) == exs[:50]
+
+
+# --- metrics ----------------------------------------------------------------------------
+
+def test_truncate_utf8_does_not_split_characters():
+    assert truncate_utf8("ab\u0915", 4) == "ab"
+    assert truncate_utf8("ab\u0915", 5) == "ab\u0915"
+
+
+def test_clean_prediction():
+    assert clean_prediction(" OD123\nText: more") == "OD123"
+    assert clean_prediction(" OD123\n", max_bytes=4) == "OD1"
+
+
+def test_score():
+    assert score("WH-1000XM5", "WH-1000XM5") == {"em_strict": 1.0, "em_norm": 1.0, "cer": 0.0}
+    s = score("wh\u200b-1000xm5", "WH-1000XM5")
+    assert s["em_strict"] == 0.0 and s["em_norm"] == 1.0
+    assert score("\uff15\uff16\uff10", "560")["em_norm"] == 1.0  # NFKC folds fullwidth
+
+
+def test_levenshtein():
+    assert levenshtein("kitten", "sitting") == 3
+    assert levenshtein("", "abc") == 3
+
+
+# --- stats ------------------------------------------------------------------------------
+
+def test_mcnemar():
+    assert mcnemar_exact(np.ones(5), np.ones(5))[0] == 1.0
+    p, a_only, b_only = mcnemar_exact(np.ones(10), np.zeros(10))
+    assert (a_only, b_only) == (10, 0)
+    assert p == pytest.approx(2 / 1024)
+
+
+def test_holm():
+    assert holm([0.01, 0.04, 0.03]) == pytest.approx([0.03, 0.06, 0.06])
+
+
+def test_diff_in_diff_sign():
+    n = 50
+    est = diff_in_diff(np.ones(n), np.zeros(n), np.ones(n), np.ones(n))
+    assert est.value == 1.0 and est.lo == 1.0 and est.hi == 1.0
+    with pytest.raises(ValueError):
+        diff_in_diff(np.ones(3), np.ones(2), np.ones(3), np.ones(3))
+
+
+# --- prompts and runner -----------------------------------------------------------------
+
+def test_shots_and_prompt():
+    exs = generate_identifiers(90, seed=2)
+    target = exs[0]
+    shots = select_shots(exs, target, 4, seed=13)
+    assert len(shots) == 4
+    assert all(s.slot == target.slot and s.id != target.id for s in shots)
+    assert shots == select_shots(exs, target, 4, seed=13)
+    prompt = build_prompt(target, shots, "copy")
+    assert prompt.endswith(f"Text: {target.context}\nAnswer:")
+    assert f"Answer: {shots[0].span}\n" in prompt
+
+
+def test_byte_budget():
+    assert byte_budget("ab", 2.0, 8) == 12
+    assert byte_budget("\u0915", 2.0, 0) == 6
+
+
+@dataclass
+class _Spec:
+    name: str = "fake-parent"
+    triplet: str = "fake"
+    role: str = "parent"
+    kind: str = "subword"
+
+
+@dataclass
+class _Out:
+    texts: list
+    seconds: float
+
+
+class PerfectCopier:
+    """Fake model: returns the gold answer for the last 'Text:' line, then rambles on."""
+
+    spec = _Spec()
+
+    def __init__(self, answers: dict[str, str]):
+        self.answers = answers
+
+    def n_units(self, text: str) -> int:
+        return len(text.split())
+
+    def generate(self, prompts, max_new_bytes, stop="\n"):
+        texts = []
+        for p in prompts:
+            context = p.rsplit("Text: ", 1)[1].rsplit("\nAnswer:", 1)[0]
+            texts.append(" " + self.answers[context] + "\nText: next item")
+        return _Out(texts, 0.01)
+
+
+def test_runner_end_to_end_and_resume(tmp_path):
+    exs = generate_identifiers(90, seed=3)
+    lm = PerfectCopier({e.context: e.span for e in exs})
+    out = tmp_path / "fake.jsonl"
+    n = run_model(lm, exs[:10], shot_pool=exs, out_path=out, modes=("copy", "canonical"), batch_size=3)
+    assert n == 20
+    rows = list(read_jsonl(out))
+    assert all(r["em_strict"] == 1.0 for r in rows)
+    assert run_model(lm, exs[:10], shot_pool=exs, out_path=out, modes=("copy", "canonical")) == 0
+
+
+# --- specs ------------------------------------------------------------------------------
+
+def test_every_model_is_pinned():
+    from bytebench.specs import load_specs
+
+    specs = load_specs()
+    assert len(specs) == 12
+    assert all(s.revision and len(s.revision) == 40 for s in specs)
+    assert {s.kind for s in specs if s.role == "parent"} == {"subword"}
+    assert {s.kind for s in specs if s.role != "parent"} == {"byte"}
