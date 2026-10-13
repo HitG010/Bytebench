@@ -36,7 +36,9 @@ def test_clean_prediction():
 
 
 def test_score():
-    assert score("WH-1000XM5", "WH-1000XM5") == {"em_strict": 1.0, "em_norm": 1.0, "cer": 0.0}
+    assert score("WH-1000XM5", "WH-1000XM5") == {"em_strict": 1.0, "contains": 1.0, "em_norm": 1.0, "cer": 0.0}
+    s_span = score("model WH-1000XM5 hai", "WH-1000XM5")
+    assert s_span["em_strict"] == 0.0 and s_span["contains"] == 1.0
     s = score("wh\u200b-1000xm5", "WH-1000XM5")
     assert s["em_strict"] == 0.0 and s["em_norm"] == 1.0
     assert score("\uff15\uff16\uff10", "560")["em_norm"] == 1.0  # NFKC folds fullwidth
@@ -58,6 +60,15 @@ def test_mcnemar():
 
 def test_holm():
     assert holm([0.01, 0.04, 0.03]) == pytest.approx([0.03, 0.06, 0.06])
+
+
+def test_bootstrap_p_value():
+    from bytebench.stats import paired_bootstrap
+
+    assert paired_bootstrap(np.zeros(30)).p == 1.0
+    assert paired_bootstrap(np.ones(30)).p == 0.0
+    mixed = paired_bootstrap(np.array([1.0, -1.0] * 20))
+    assert mixed.p > 0.5
 
 
 def test_diff_in_diff_sign():

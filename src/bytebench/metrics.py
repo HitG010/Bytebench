@@ -49,6 +49,7 @@ def score(pred: str, gold: str) -> dict[str, float]:
     """``pred`` must already be cleaned with :func:`clean_prediction`."""
     return {
         "em_strict": float(pred == gold.strip()),
+        "contains": float(bool(gold.strip()) and gold.strip() in pred),  # right copy, maybe wrong span
         "em_norm": float(normalize(pred) == normalize(gold)),
         "cer": cer(pred, gold),
     }

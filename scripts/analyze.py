@@ -18,7 +18,7 @@ from pathlib import Path
 import numpy as np
 
 from bytebench.schema import load_examples, read_jsonl
-from bytebench.stats import diff_in_diff, holm, mcnemar_exact
+from bytebench.stats import diff_in_diff, holm, mcnemar_exact, paired_bootstrap
 
 COMPARISONS = [("parent", "stage1"), ("parent", "final"), ("stage1", "final")]
 
@@ -27,6 +27,8 @@ def load(task_dir: Path) -> list[dict]:
     rows = []
     for path in sorted(task_dir.glob("*.jsonl")):
         rows.extend(read_jsonl(path))
+    for r in rows:  # records written before the metric existed
+        r.setdefault("contains", float(bool(r["gold"].strip()) and r["gold"].strip() in r["pred"]))
     return rows
 
 
@@ -64,6 +66,8 @@ def failure_type(r: dict, canonical: str | None) -> str:
         return "normalized"  # wrote the clean form instead of the text as written
     if pred.startswith(gold):
         return "overrun"  # copied the answer, then did not stop
+    if gold in pred:
+        return "contains_gold"  # copied the answer, but with extra words around it (span error)
     if gold.startswith(pred):
         return "truncated"
     if gold.endswith(pred):
@@ -83,7 +87,8 @@ def failures(rows: list[dict], canon: dict[str, str], n_examples: int, seed: int
         counts[r["model"]][kind] += 1
         if kind != "correct":
             wrong[r["model"]].append({**r, "failure": kind})
-    kinds = ["correct", "overrun", "truncated", "dropped_prefix", "normalized", "format_only", "near_miss", "empty", "other"]
+    kinds = ["correct", "overrun", "contains_gold", "truncated", "dropped_prefix", "normalized", "format_only",
+             "near_miss", "empty", "other"]
     table = [{"model": m, "n": sum(c.values()), **{k: c[k] for k in kinds}} for m, c in sorted(counts.items())]
     rng = random.Random(seed)
     cols = ["model", "failure", "perturbation", "rate", "id", "gold", "pred", "raw", "tf_em", "tf_stop", "gold_bpb"]
@@ -133,6 +138,10 @@ def comparisons(rows: list[dict], metric: str) -> list[dict]:
                 b_p = np.array([np.mean([outcome[(b, mode)][k] for k in by_id[i]]) for i in ids])
                 did = diff_in_diff(a_c, a_p, b_c, b_p)
                 sd = float(np.std((a_c - a_p) - (b_c - b_p), ddof=1)) if len(ids) > 1 else float("nan")
+                # Conditional retention: items both models get right when clean. It removes the
+                # level difference (e.g. a weak Stage-1 model cannot lose much accuracy).
+                both = (a_c == 1) & (b_c == 1)
+                ret = paired_bootstrap(b_p[both] - a_p[both]) if both.sum() >= 2 else None
                 p, a_only, b_only = mcnemar_exact(
                     np.array([outcome[(a, mode)][by_id[i][0]] for i in ids]),
                     np.array([outcome[(b, mode)][by_id[i][0]] for i in ids]),
@@ -141,15 +150,25 @@ def comparisons(rows: list[dict], metric: str) -> list[dict]:
                     "triplet": triplet, "a": role_a, "b": role_b, "perturbation": pert, "rate": rate,
                     "target": target, "mode": mode, "n": did.n,
                     "a_clean": a_c.mean(), "a_pert": a_p.mean(), "b_clean": b_c.mean(), "b_pert": b_p.mean(),
-                    "did": did.value, "did_lo": did.lo, "did_hi": did.hi,
+                    "did": did.value, "did_lo": did.lo, "did_hi": did.hi, "did_p": did.p,
+                    "ret_n": int(both.sum()),
+                    "a_retention": float(a_p[both].mean()) if both.any() else None,
+                    "b_retention": float(b_p[both].mean()) if both.any() else None,
+                    "ret_diff": ret.value if ret else None,
+                    "ret_lo": ret.lo if ret else None,
+                    "ret_hi": ret.hi if ret else None,
+                    "ret_p": ret.p if ret else None,
+                    # McNemar compares perturbed accuracy levels, not robustness
                     "mcnemar_p": p, "a_only_correct": a_only, "b_only_correct": b_only,
                     "did_sd": sd,
                     # items needed for a 95% CI half-width of 0.05 / 0.03 on the DiD (normal approx.)
                     "n_for_hw05": math.ceil((1.96 * sd / 0.05) ** 2) if sd == sd else None,
                     "n_for_hw03": math.ceil((1.96 * sd / 0.03) ** 2) if sd == sd else None,
                 })
-    for row, adj in zip(out, holm([r["mcnemar_p"] for r in out])):
-        row["mcnemar_p_holm"] = adj
+    for key in ("did_p", "ret_p", "mcnemar_p"):
+        idx = [i for i, r in enumerate(out) if r[key] is not None]
+        for i, adj in zip(idx, holm([out[i][key] for i in idx])):
+            out[i][key + "_holm"] = adj
     return out
 
 
@@ -166,7 +185,7 @@ def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--results", default="results")
     ap.add_argument("--task", default="t1_identifiers")
-    ap.add_argument("--metric", default="em_strict", choices=["em_strict", "em_norm"])
+    ap.add_argument("--metric", default="em_strict", choices=["em_strict", "em_norm", "contains"])
     ap.add_argument("--clean", default="data/processed/t1_identifiers.jsonl", help="clean items (canonical forms)")
     ap.add_argument("--examples", type=int, default=50, help="failure examples per model for hand checks")
     args = ap.parse_args()
@@ -195,7 +214,7 @@ def main() -> None:
     for r in comp:
         print(
             f"{r['triplet']} {r['a']:>6}->{r['b']:<6} {r['perturbation']:<15} {r['rate']:<5} {r['mode']:<9} "
-            f"DiD {r['did']:+.3f} [{r['did_lo']:+.3f},{r['did_hi']:+.3f}] p_holm={r['mcnemar_p_holm']:.3g} n={r['n']}"
+            f"DiD {r['did']:+.3f} [{r['did_lo']:+.3f},{r['did_hi']:+.3f}] p_holm={r['did_p_holm']:.3g} n={r['n']}"
         )
 
 

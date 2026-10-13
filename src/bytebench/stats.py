@@ -14,13 +14,14 @@ class Estimate:
     lo: float
     hi: float
     n: int
+    p: float = 1.0  # two-sided bootstrap p-value for "mean = 0"
 
     def __str__(self) -> str:
-        return f"{self.value:+.3f} [{self.lo:+.3f}, {self.hi:+.3f}] (n={self.n})"
+        return f"{self.value:+.3f} [{self.lo:+.3f}, {self.hi:+.3f}] (n={self.n}, p={self.p:.3g})"
 
 
 def paired_bootstrap(values: np.ndarray, n_resamples: int = 10_000, alpha: float = 0.05, seed: int = 0) -> Estimate:
-    """Mean of per-item values with a percentile bootstrap CI (items resampled with replacement)."""
+    """Mean of per-item values with a percentile bootstrap CI and a two-sided bootstrap p-value."""
     values = np.asarray(values, dtype=float)
     n = len(values)
     if n == 0:
@@ -29,7 +30,8 @@ def paired_bootstrap(values: np.ndarray, n_resamples: int = 10_000, alpha: float
     idx = rng.integers(0, n, size=(n_resamples, n))
     means = values[idx].mean(axis=1)
     lo, hi = np.quantile(means, [alpha / 2, 1 - alpha / 2])
-    return Estimate(float(values.mean()), float(lo), float(hi), n)
+    p = min(1.0, 2 * min(float((means <= 0).mean()), float((means >= 0).mean())))
+    return Estimate(float(values.mean()), float(lo), float(hi), n, p)
 
 
 def diff_in_diff(
