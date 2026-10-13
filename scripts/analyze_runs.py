@@ -199,6 +199,9 @@ def part2(trace_dir: Path, main_dir: Path, clean_span: dict[str, str]) -> list[s
         out += ["Agreement of Bolmo patch ends with parent token ends (per byte, and whole items):", ""]
         out += table(["Model", "Input: bytes", "Input: items", "Output: bytes", "Output: items"], lines) + [""]
 
+        for m in [x for x in traces if x != "parent"]:
+            out += input_patching_effect(traces[m], traces["parent"], m)
+
         # Input side: how many units hold a run of the ID in the prompt.
         lines = []
         for m, tr in traces.items():
@@ -214,6 +217,63 @@ def part2(trace_dir: Path, main_dir: Path, clean_span: dict[str, str]) -> list[s
         out += ["Input side: largest number of run bytes in one unit, by run length (counts):", ""]
         out += table(["Model", "Run length", "Runs", "Run bytes in one unit: runs"], lines) + [""]
     return out
+
+
+def _mh_difference(rows: list[tuple]) -> float | None:
+    """Mantel-Haenszel risk difference (patching differs - same) over (character type, length) strata."""
+    strata = defaultdict(lambda: {True: [0, 0], False: [0, 0]})
+    for stratum, same, err, _ in rows:
+        strata[stratum][same][0] += err
+        strata[stratum][same][1] += 1
+    num = den = 0.0
+    for v in strata.values():
+        (e_same, n_same), (e_diff, n_diff) = v[True], v[False]
+        if n_same and n_diff:
+            w = n_same * n_diff / (n_same + n_diff)
+            num += w * (e_diff / n_diff - e_same / n_same)
+            den += w
+    return num / den if den else None
+
+
+def input_patching_effect(trace: dict, parent: dict, model: str, n_boot: int = 2000) -> list[str]:
+    """Count errors when the prefill patching of a run differs from the parent's tokens, or not.
+
+    The prefill patches are fixed before the model writes anything. Runs at the end of the ID are
+    left out, because their last boundary depends on the next byte. The difference is stratified
+    by character type and run length (Mantel-Haenszel) with an item bootstrap CI.
+    """
+    import numpy as np
+
+    rows = []
+    for k, t in trace.items():
+        data = t["gold"].encode("utf-8")
+        p_ends = parent[k]["input_unit_ends"]
+        for run in byte_runs(t["gold"], min_len=2):
+            if run.end >= len(data):
+                continue
+            shifted = Run(run.start + 1, run.end + 1, run.byte)
+            err = run_outcome(t["trace"], shifted, data[run.end]) in ("short", "long")
+            same = t["input_unit_ends"][run.start : run.end + 1] == p_ends[run.start : run.end + 1]
+            rows.append(((kind(run.byte), min(run.length, 4)), same, err, t["id"]))
+    lines = []
+    for label, same in [("same as the parent's tokens", True), ("differs", False)]:
+        sel = [r for r in rows if r[1] == same]
+        lines.append([model, label, len(sel), f"{sum(r[2] for r in sel) / len(sel):.3f}" if sel else "–"])
+    by_item = defaultdict(list)
+    for r in rows:
+        by_item[r[3]].append(r)
+    items = sorted(by_item)
+    rng = np.random.default_rng(0)
+    boot = [_mh_difference([r for i in rng.integers(0, len(items), len(items)) for r in by_item[items[i]]])
+            for _ in range(n_boot)]
+    boot = [b for b in boot if b is not None]
+    est = _mh_difference(rows)
+    text = [f"Input-side patching of each run (prefill, before any output) and count errors, {model}:", ""]
+    text += table(["Model", "Patching of the run", "Runs", "Count errors"], lines) + [""]
+    if est is not None and boot:
+        text += [f"Difference (differs - same), stratified by character type and run length: {est:+.3f} "
+                 f"[{np.quantile(boot, 0.025):+.3f}, {np.quantile(boot, 0.975):+.3f}] (95% item bootstrap CI).", ""]
+    return text
 
 
 def main() -> None:
