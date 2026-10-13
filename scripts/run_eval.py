@@ -26,10 +26,12 @@ def main() -> None:
     ap.add_argument("--limit", type=int, default=None, help="use only the first N clean items")
     ap.add_argument("--seeds", type=int, nargs="+", default=None, help="use only these perturbation seeds")
     ap.add_argument("--modes", nargs="+", default=None, choices=["copy", "canonical"])
+    ap.add_argument("--output-dir", default=None, help="default: output_dir from the config")
     args = ap.parse_args()
     cfg = yaml.safe_load(open(args.config))
 
     clean = load_examples(cfg["data"]["clean"])
+    shot_pool = list(clean)  # always the full clean set; --limit only selects items to evaluate
     perturbed = load_examples(cfg["data"]["perturbed"])
     if args.limit:
         keep = {ex.id for ex in clean[: args.limit]}
@@ -47,8 +49,8 @@ def main() -> None:
             run_model(
                 lm,
                 examples,
-                shot_pool=clean,
-                out_path=output_path(cfg["output_dir"], spec.name, task),
+                shot_pool=shot_pool,
+                out_path=output_path(args.output_dir or cfg["output_dir"], spec.name, task),
                 modes=args.modes or prm["modes"],
                 n_shots=prm["n_shots"],
                 shot_seed=cfg["seed"],
@@ -56,6 +58,7 @@ def main() -> None:
                 stop=dec["stop"],
                 budget_factor=dec["max_new_bytes_factor"],
                 budget_extra=dec["max_new_bytes_extra"],
+                score_gold=dec.get("score_gold", False),
             )
         finally:
             lm.unload()
