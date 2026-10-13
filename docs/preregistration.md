@@ -1,6 +1,6 @@
 # Preregistration: T1 main run
 
-**Status: DRAFT.** It becomes frozen when the student approves it. At that time, commit it and add the git tag `prereg-t1`. After the freeze, do not change the predictions, the primary tests or the configuration. Record any deviation in section 8.
+**Status: FROZEN on 13 October 2026** (approved by the student; git tag `prereg-t1`). Do not change the predictions, the primary tests or the configuration. Record any deviation in section 8.
 
 Based on the pilot (`docs/pilot_t1.md`). The main run uses new items only.
 

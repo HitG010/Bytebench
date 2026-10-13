@@ -88,7 +88,7 @@ Source: Minixhofer et al., "Retrofitting language models to operate over bytes",
 - [x] Make sure that clean accuracy is 0.8 or more for all three models. Parent 0.96, final 0.92, Stage 1 0.56 (a model property; Stage 1 uses conditional retention).
 - [x] Examine 50 failures by hand. Make sure that the stop rule and the byte budget operate correctly. No pipeline errors found.
 - [x] Calculate the first DiD values. Use them to find the number of items for the main runs (`configs/t1_main.yaml`).
-- [ ] Write the predictions and the primary contrasts in `docs/preregistration.md` (draft written). Freeze it after the student approves it (git tag `prereg-t1`).
+- [x] Write the predictions and the primary contrasts in `docs/preregistration.md`. Frozen on 13 October 2026 (git tag `prereg-t1`).
 
 **Exit:** DiD with confidence intervals for 3 or more perturbation types.
 

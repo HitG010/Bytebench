@@ -1,4 +1,4 @@
-# T1 main run (DRAFT until docs/preregistration.md is frozen).
+# T1 main run. FROZEN with docs/preregistration.md on 2026-10-13 (git tag prereg-t1); do not edit.
 # One primary rate per perturbation family, chosen from the pilot (docs/pilot_t1.md):
 # all 1,000 clean items, seed 0; three seeds where few IDs can show the noise.
 
