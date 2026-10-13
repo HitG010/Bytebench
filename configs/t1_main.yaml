@@ -1,0 +1,38 @@
+# T1 main run (DRAFT until docs/preregistration.md is frozen).
+# One primary rate per perturbation family, chosen from the pilot (docs/pilot_t1.md):
+# all 1,000 clean items, seed 0; three seeds where few IDs can show the noise.
+
+seed: 13
+triplets: [bolmo1b]
+roles: [parent, stage1, final]
+
+data:
+  clean: data/processed/t1_identifiers.jsonl      # same generator and seed as the pilot
+  perturbed: data/processed/t1_main_perturbed.jsonl
+  n_examples: 1000
+  seeds: [0]
+
+perturbations:
+  - {name: antspeak, rates: [1.0], target: answer}
+  - {name: drop, rates: [0.1], target: answer}
+  - {name: repeat, rates: [0.1], target: answer}
+  - {name: random_case, rates: [0.5], target: answer}
+  - {name: space_insert, rates: [0.1], target: answer}
+  - {name: space_delete, rates: [1.0], target: answer}          # deterministic at rate 1.0
+  - {name: separator_swap, rates: [1.0], target: answer}
+  - {name: punct_insert, rates: [0.1], target: context}
+  - {name: homoglyph, rates: [0.2], target: answer, seeds: [0, 1, 2]}  # only IDs with letters change
+  - {name: zero_width, rates: [0.1], target: answer}
+
+prompt:
+  n_shots: 4
+  modes: [copy]             # canonical mode: separate run on a 300-item subset (preregistration, RQ2)
+
+decoding:
+  batch_size: 1
+  stop: "\n"
+  max_new_bytes_factor: 2.0
+  max_new_bytes_extra: 8
+  score_gold: true
+
+output_dir: results/main
