@@ -160,8 +160,19 @@ Note: The full T1 set has 36,256 perturbed items. Each item runs in two modes on
 - Within one model set, use the same dtype for all models.
 - Noise draws that do not change the text are removed.
 
+## Results
+
+- Pilot (100 items): `docs/pilot_t1.md`.
+- T1 main run (900 new items, preregistered): `docs/main_t1.md`. Bolmo-1B loses less exact-copy accuracy than OLMo-2 1B under 6 of 10 noise types (for example antspeak DiD +0.12). It loses more when characters are repeated (DiD −0.12). Stage 1 (byte interface only) is less robust than the parent; the Stage-2 training gives the robustness.
+- To repeat the confirmatory tests on the main-run results:
+
+  ```bash
+  python scripts/confirmatory.py --results results/main_t1/results/main
+  ```
+
 ## Next tasks
 
 - [ ] Add a loader for MASSIVE hi-IN (T2, Devanagari slot extraction).
+- [ ] Change the canonical mode to use noisy shots with clean answers, and preregister it.
 - [ ] Add a loader for Hinglish-TOP (T3). Build a variant lexicon from Dakshina with `VariantLexicon.from_dakshina`.
 - [ ] Do the latency runs on an A100 or L4 GPU.

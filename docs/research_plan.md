@@ -89,6 +89,7 @@ Source: Minixhofer et al., "Retrofitting language models to operate over bytes",
 - [x] Examine 50 failures by hand. Make sure that the stop rule and the byte budget operate correctly. No pipeline errors found.
 - [x] Calculate the first DiD values. Use them to find the number of items for the main runs (`configs/t1_main.yaml`).
 - [x] Write the predictions and the primary contrasts in `docs/preregistration.md`. Frozen on 13 October 2026 (git tag `prereg-t1`).
+- [x] Do the preregistered T1 main run (900 new items, Kaggle 2 × T4). Results: `docs/main_t1.md`. H1a 3 of 5, H1b, H2 and H3 supported. Canonical mode is at the floor and cannot answer RQ2 with clean shots.
 
 **Exit:** DiD with confidence intervals for 3 or more perturbation types.
 
@@ -108,6 +109,7 @@ Source: Minixhofer et al., "Retrofitting language models to operate over bytes",
 
 - [ ] Run the Bwen-8B set (Qwen3-8B-Base, Bwen-8B-Stage1, Bwen-8B) on an A100 or L4 in bf16.
 - [ ] Run full T1 and T2: final number of items, both modes, 3 seeds.
+- [ ] Before that, change the canonical mode: use shots with noisy text and clean answers (the 1B main run with clean shots was at the floor). Write a new preregistration for it.
 - [ ] Do a human check of 150 items. If possible, use two annotators and report agreement.
 
 **Exit:** Full results for two model sets.
