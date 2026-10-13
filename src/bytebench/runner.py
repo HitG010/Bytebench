@@ -80,6 +80,7 @@ def run_model(
                 "changed": ex.meta.get("changed", False),
                 "mode": mode,
                 "gold": gold,
+                "canonical": ex.canonical,
                 "pred": pred,
                 "raw": raw,
                 **score(pred, gold),
