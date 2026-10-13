@@ -212,7 +212,7 @@ The final model has a lower clean accuracy than the parent (0.923 against 0.963)
 - Both measures agree for random_case, antspeak, homoglyph, separator_swap, punct_insert and repeat.
 - **Space_delete and space_insert:** the DiD comes from the clean items, where the final model makes more errors. On the items that both models know, the robustness is the same. The space_delete DiD in section 2 is therefore not a robustness effect.
 
-**Repeat and run length.** In the repeat cell, the final model's strict EM decreases as the longest run of one character in the gold gets longer: 0.85 (run of 2), 0.79 (3), 0.70 (4), 0.22 (6 or more, n = 9). The parent stays at 0.88–1.00. The byte model must count identical bytes. The subword tokenizer often merges a run into one token.
+**Repeat and run length.** In the repeat cell, the final model's strict EM decreases as the longest run of one character in the gold gets longer: 0.85 (run of 2), 0.79 (3), 0.70 (4), 0.22 (6 or more, n = 9). The parent stays at 0.88–1.00. The byte model must count identical bytes. The subword tokenizer often merges a run into one token. The mechanism is analysed in `docs/repeat_mechanism.md`: the count errors occur mostly where Bolmo's patches do not follow the parent's tokens.
 
 ## 4. Limitations
 
