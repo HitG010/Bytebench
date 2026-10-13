@@ -1,6 +1,7 @@
 """Run every model of the configured triplets on the clean and perturbed sets.
 
     python scripts/run_eval.py --limit 50 --seeds 0 --modes copy   # quick pilot
+    python scripts/run_eval.py --config configs/t1_main.yaml --offset 100   # main run, pilot items excluded
     python scripts/run_eval.py --mlstm-backend native     # if Triton does not work on this GPU
 """
 
@@ -23,7 +24,8 @@ def main() -> None:
     ap.add_argument("--device", default=default_device())
     ap.add_argument("--dtype", default="auto")
     ap.add_argument("--mlstm-backend", default="auto", choices=["auto", "triton", "native"])
-    ap.add_argument("--limit", type=int, default=None, help="use only the first N clean items")
+    ap.add_argument("--offset", type=int, default=0, help="skip the first N clean items (e.g. the pilot items)")
+    ap.add_argument("--limit", type=int, default=None, help="use at most N clean items after the offset")
     ap.add_argument("--seeds", type=int, nargs="+", default=None, help="use only these perturbation seeds")
     ap.add_argument("--modes", nargs="+", default=None, choices=["copy", "canonical"])
     ap.add_argument("--output-dir", default=None, help="default: output_dir from the config")
@@ -33,8 +35,9 @@ def main() -> None:
     clean = load_examples(cfg["data"]["clean"])
     shot_pool = list(clean)  # always the full clean set; --limit only selects items to evaluate
     perturbed = load_examples(cfg["data"]["perturbed"])
-    if args.limit:
-        keep = {ex.id for ex in clean[: args.limit]}
+    if args.offset or args.limit:
+        end = args.offset + args.limit if args.limit else None
+        keep = {ex.id for ex in clean[args.offset : end]}
         clean = [ex for ex in clean if ex.id in keep]
         perturbed = [ex for ex in perturbed if ex.id in keep]
     if args.seeds is not None:

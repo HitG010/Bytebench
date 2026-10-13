@@ -1,6 +1,7 @@
-"""Build the clean T1 set and its perturbed draws from configs/experiment.yaml.
+"""Build the clean T1 set and its perturbed draws from a config (default configs/experiment.yaml).
 
     python scripts/build_data.py
+    python scripts/build_data.py --config configs/t1_main.yaml
 """
 
 from __future__ import annotations
@@ -28,8 +29,13 @@ def main() -> None:
     print(f"clean: {len(clean)} items -> {data['clean']}")
     print("  slots:", dict(Counter(ex.slot for ex in clean)))
 
-    specs = [PerturbSpec(p["name"], r, p.get("target", "answer")) for p in cfg["perturbations"] for r in p["rates"]]
-    kept, rejected = perturb_dataset(clean, specs, data["seeds"])
+    # A perturbation may set its own seeds (e.g. more draws for a noise type that few IDs can show).
+    kept, rejected = [], {}
+    for p in cfg["perturbations"]:
+        specs = [PerturbSpec(p["name"], r, p.get("target", "answer")) for r in p["rates"]]
+        k, rej = perturb_dataset(clean, specs, p.get("seeds", data["seeds"]))
+        kept += k
+        rejected.update(rej)
     save_examples(data["perturbed"], kept)
     print(f"perturbed: {len(kept)} draws -> {data['perturbed']}")
     print("  kept per perturbation:", json.dumps(dict(Counter(f"{e.perturbation}@{e.rate}" for e in kept)), indent=2))
