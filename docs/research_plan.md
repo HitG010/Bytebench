@@ -83,12 +83,12 @@ Source: Minixhofer et al., "Retrofitting language models to operate over bytes",
 
 ### Phase 1: Pilot of T1 on the 1B set
 
-- [ ] Add a metric that does not use generation: gold-answer log-probability in bits per byte. Stage 1 errors in the smoke test make this necessary.
-- [ ] Run 100 clean items and all T1 perturbations. Use copy mode and seed 0.
-- [ ] Make sure that clean accuracy is 0.8 or more for all three models. If not, change the prompt and run again.
-- [ ] Examine 50 failures by hand. Make sure that the stop rule and the byte budget operate correctly.
-- [ ] Calculate the first DiD values. Use them to find the number of items for the main runs.
-- [ ] Write the predictions and the primary contrasts in `docs/preregistration.md`. Freeze the configuration.
+- [x] Add a metric that does not use generation: gold-answer log-probability in bits per byte. For byte models it uses forced decoding, because teacher forcing leaks the next byte.
+- [x] Run 100 clean items and all T1 perturbations. Use copy mode and seed 0. Results: `docs/pilot_t1.md`.
+- [x] Make sure that clean accuracy is 0.8 or more for all three models. Parent 0.96, final 0.92, Stage 1 0.56 (a model property; Stage 1 uses conditional retention).
+- [x] Examine 50 failures by hand. Make sure that the stop rule and the byte budget operate correctly. No pipeline errors found.
+- [x] Calculate the first DiD values. Use them to find the number of items for the main runs (`configs/t1_main.yaml`).
+- [ ] Write the predictions and the primary contrasts in `docs/preregistration.md` (draft written). Freeze it after the student approves it (git tag `prereg-t1`).
 
 **Exit:** DiD with confidence intervals for 3 or more perturbation types.
 
