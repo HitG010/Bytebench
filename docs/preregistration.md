@@ -61,4 +61,6 @@ Separator_swap, homoglyph and space_delete have no predicted direction. They are
 
 ## 8. Deviations
 
-None yet.
+- None in the design, the data or the tests. The design check of `scripts/confirmatory.py` passed.
+- The run took 4.2 hours, not approximately 3 hours (the estimate did not include gold scoring).
+- Results: `docs/main_t1.md` (14 October 2026).
