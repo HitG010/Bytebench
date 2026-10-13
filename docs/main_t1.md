@@ -94,7 +94,7 @@ Only items that both models answer correctly when clean.
 | H1c | No difference found for drop. |
 | H2 | **Supported for 9 of 10 noise types.** Space_delete cannot show a difference (23 items, all kept by both models). |
 | H3 | **Supported for 9 of 10 noise types.** Same exception. |
-| Not predicted | Homoglyph, separator_swap and space_delete: significant DiD in favour of the byte model. |
+| Not predicted | Homoglyph, separator_swap and space_delete: significant DiD in favour of the byte model. For space_delete, the cause is the final model's errors on the clean items, not robustness (section 3.6). |
 
 **Main result.** Under most noise types, the byte model (Bolmo-1B) keeps exact-copy accuracy better than its subword parent. The effect depends on the noise type: it is largest for spaced-out characters (antspeak) and mixed case, and it is reversed for repeated characters. The byte interface alone (Stage 1) makes copying much less robust. The Stage-2 training gives the robustness back, and for most noise types gives more than the parent has.
 
@@ -191,6 +191,28 @@ Input length on noisy items, relative to the same items when clean (context only
 Noise makes subword inputs longer, and by more than the byte count (P5). A clean context has 3.05 bytes per parent token.
 
 Time per 100 prompt bytes on the T4 (batch size 1, generation included): parent 74 ms and final 115 ms on clean items (×1.56). On antspeak items: 148 ms and 182 ms (×1.23). These values are only approximate. Phase 4 measures prefill and decode separately on an Ampere GPU, and also counts Bolmo patches.
+
+### 3.6 DiD against conditional retention (parent and final)
+
+The final model has a lower clean accuracy than the parent (0.923 against 0.963). A DiD can therefore come partly from the clean items. Conditional retention uses only the items that both models answer correctly when clean, so this effect cannot occur.
+
+| Noise type | n | Parent | Final | Difference [95% CI] | DiD (section 2) |
+|---|---|---|---|---|---|
+| random_case | 463 | 0.786 | 0.892 | +0.106 [+0.071, +0.143] | +0.117 |
+| antspeak | 811 | 0.781 | 0.877 | +0.096 [+0.068, +0.126] | +0.122 |
+| homoglyph | 358 | 0.826 | 0.897 | +0.071 [+0.028, +0.114] | +0.076 |
+| separator_swap | 270 | 0.915 | 0.974 | +0.059 [+0.030, +0.093] | +0.077 |
+| punct_insert | 803 | 0.939 | 0.966 | +0.027 [+0.009, +0.046] | +0.044 |
+| space_insert | 505 | 0.828 | 0.832 | +0.004 [−0.028, +0.036] | +0.035 |
+| space_delete | 96 | 1.000 | 1.000 | +0.000 | +0.065 |
+| drop | 551 | 0.993 | 0.985 | −0.007 [−0.018, +0.002] | +0.015 |
+| zero_width | 525 | 0.846 | 0.827 | −0.019 [−0.053, +0.015] | +0.012 |
+| repeat | 545 | 0.949 | 0.820 | −0.128 [−0.160, −0.099] | −0.117 |
+
+- Both measures agree for random_case, antspeak, homoglyph, separator_swap, punct_insert and repeat.
+- **Space_delete and space_insert:** the DiD comes from the clean items, where the final model makes more errors. On the items that both models know, the robustness is the same. The space_delete DiD in section 2 is therefore not a robustness effect.
+
+**Repeat and run length.** In the repeat cell, the final model's strict EM decreases as the longest run of one character in the gold gets longer: 0.85 (run of 2), 0.79 (3), 0.70 (4), 0.22 (6 or more, n = 9). The parent stays at 0.88–1.00. The byte model must count identical bytes. The subword tokenizer often merges a run into one token.
 
 ## 4. Limitations
 

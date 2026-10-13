@@ -163,7 +163,7 @@ Note: The full T1 set has 36,256 perturbed items. Each item runs in two modes on
 ## Results
 
 - Pilot (100 items): `docs/pilot_t1.md`.
-- T1 main run (900 new items, preregistered): `docs/main_t1.md`. Bolmo-1B loses less exact-copy accuracy than OLMo-2 1B under 6 of 10 noise types (for example antspeak DiD +0.12). It loses more when characters are repeated (DiD −0.12). Stage 1 (byte interface only) is less robust than the parent; the Stage-2 training gives the robustness.
+- T1 main run (900 new items, preregistered): `docs/main_t1.md`. Bolmo-1B loses less exact-copy accuracy than OLMo-2 1B under 5 of 10 noise types (for example antspeak DiD +0.12), also on the items that both models answer correctly when clean. It loses more when characters are repeated (DiD −0.12). Stage 1 (byte interface only) is less robust than the parent; the Stage-2 training gives the robustness.
 - To repeat the confirmatory tests on the main-run results:
 
   ```bash
