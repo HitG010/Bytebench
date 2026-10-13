@@ -32,5 +32,6 @@ decoding:
   stop: "\n"
   max_new_bytes_factor: 2.0 # output cap in UTF-8 bytes = factor * gold bytes + max_new_bytes_extra
   max_new_bytes_extra: 8
+  score_gold: true          # also score the gold answer by teacher forcing (bits per byte, tf_em)
 
 output_dir: results

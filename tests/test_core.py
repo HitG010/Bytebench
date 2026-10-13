@@ -119,6 +119,9 @@ class PerfectCopier:
             texts.append(" " + self.answers[context] + "\nText: next item")
         return _Out(texts, 0.01)
 
+    def score_gold(self, prompt, continuation):
+        return {"gold_nll": 0.5, "gold_bytes": len(continuation.encode()), "gold_bpb": 0.1, "tf_em": True}
+
 
 def test_runner_end_to_end_and_resume(tmp_path):
     exs = generate_identifiers(90, seed=3)
@@ -141,3 +144,12 @@ def test_every_model_is_pinned():
     assert all(s.revision and len(s.revision) == 40 for s in specs)
     assert {s.kind for s in specs if s.role == "parent"} == {"subword"}
     assert {s.kind for s in specs if s.role != "parent"} == {"byte"}
+
+
+def test_runner_records_gold_scores(tmp_path):
+    exs = generate_identifiers(90, seed=3)
+    lm = PerfectCopier({e.context: e.span for e in exs})
+    out = tmp_path / "scored.jsonl"
+    run_model(lm, exs[:3], shot_pool=exs, out_path=out, score_gold=True)
+    rows = list(read_jsonl(out))
+    assert all(r["tf_em"] is True and r["gold_bytes"] == len((" " + r["gold"]).encode()) for r in rows)

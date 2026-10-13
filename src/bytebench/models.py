@@ -13,11 +13,12 @@ from __future__ import annotations
 
 import dataclasses
 import gc
+import math
 import time
 from dataclasses import dataclass
 
 import torch
-from transformers import StoppingCriteria
+from transformers import LogitsProcessor, StoppingCriteria
 
 from .specs import ROLES, ModelSpec, load_specs  # noqa: F401  (re-exported)
 
@@ -91,9 +92,59 @@ def default_device() -> str:
 
 def _sync(device: str) -> None:
     if device.startswith("cuda"):
-        torch.cuda.synchronize()
+        torch.cuda.synchronize(device)
     elif device.startswith("mps"):
         torch.mps.synchronize()
+
+
+def _gold_result(nll: float, continuation: str, tf_em: bool, tf_stop: bool) -> dict:
+    n_bytes = len(continuation.encode("utf-8"))
+    return {
+        "gold_nll": nll,
+        "gold_bytes": n_bytes,
+        "gold_bpb": nll / math.log(2) / max(1, n_bytes),
+        "tf_em": tf_em,
+        "tf_stop": tf_stop,
+    }
+
+
+class _ForcedBytes(LogitsProcessor):
+    """Makes Bolmo's decoding loop emit the gold bytes, then one free step, then EOS.
+
+    The model still picks the plain or the fused-boundary id of each gold byte, so boundaries come
+    from the decoding head (no lookahead), as in real generation. Records the log-probability of
+    each gold byte (plain + fused), whether greedy decoding would have picked it, and the greedy
+    byte after the gold. Bolmo's first decoding step re-emits the last prompt byte, so it is skipped.
+    """
+
+    def __init__(self, gold_ids: list[int], offset: int, eos_id: int):
+        self.gold, self.off, self.eos = gold_ids, offset, eos_id
+        self.calls = 0
+        self.logps: list[float] = []
+        self.hits: list[bool] = []
+        self.after: int | None = None
+
+    def __call__(self, input_ids, scores):
+        self.calls += 1
+        if self.calls == 1:
+            return scores
+        off, fused = self.off, 2 * self.off + 256  # plain byte b: off + b; fused: 2 * off + 256 + b
+        logp = torch.log_softmax(scores[0].float(), dim=-1)
+        byte_logp = torch.logaddexp(logp[off : off + 256], logp[fused : fused + 256])
+        greedy = int(byte_logp.argmax())
+        mask = torch.full_like(scores, float("-inf"))
+        k = len(self.logps)
+        if k < len(self.gold):
+            b = self.gold[k] - off
+            self.logps.append(float(byte_logp[b]))
+            self.hits.append(greedy == b)
+            mask[0, off + b] = 0
+            mask[0, fused + b] = 0
+        else:
+            if self.after is None:
+                self.after = greedy
+            mask[0, self.eos] = 0
+        return scores + mask
 
 
 @dataclass
@@ -166,6 +217,54 @@ class LoadedModel:
         if self.is_byte:
             self.model.model.local_encoder.free_inference_cache()
             self.model.model.local_decoder.free_inference_cache()
+
+    @torch.no_grad()
+    def score_gold(self, prompt: str, continuation: str) -> dict:
+        """Score ``continuation`` after ``prompt`` without free generation (batch size 1).
+
+        Returns the negative log-likelihood (nats), the UTF-8 bytes of ``continuation``, bits per
+        byte, ``tf_em``: greedy decoding would produce every gold unit, and ``tf_stop``: after the
+        gold, the greedy next unit is a newline (the stop string).
+
+        Subword models: one causal forward pass over the gold's canonical tokenization.
+        Byte models: a plain forward pass is NOT used, because Bolmo's prefill boundary predictor
+        looks one byte ahead and leaks the next byte (a gold "+" scored ~0 loss although greedy
+        decoding did not rank it in its top 3). Instead Bolmo's own decoding loop is forced to
+        emit the gold bytes while the model still chooses its patch boundaries.
+        """
+        if self.is_byte:
+            return self._score_gold_forced(prompt, continuation)
+        ctx = self.tokenizer(prompt, add_special_tokens=True)["input_ids"]
+        cont = self.encode(continuation)
+        ids = torch.tensor([ctx + cont + self.encode("\n")], device=self.device)
+        target = torch.tensor(cont, device=self.device)
+        # Rows predict each continuation token, plus one extra row for the token after it.
+        rows = self.model(ids).logits[0, len(ctx) - 1 : len(ctx) + len(cont)].float()
+        logp = torch.log_softmax(rows, dim=-1)
+        gold_logp = logp[:-1].gather(1, target[:, None])[:, 0]
+        greedy = logp[:-1].argmax(-1)
+        stops = self.tokenizer.decode([int(logp[-1].argmax())]).startswith("\n")
+        return _gold_result(float(-gold_logp.sum()), continuation, bool((greedy == target).all()), stops)
+
+    def _score_gold_forced(self, prompt: str, continuation: str) -> dict:
+        from transformers import LogitsProcessorList
+
+        tok = self.tokenizer
+        gold = self.encode(continuation)
+        forcer = _ForcedBytes(gold, tok.offset, tok.eos_token_id)
+        input_ids = tok([prompt], return_tensors="pt")["input_ids"].to(self.device)
+        out = self.model.generate(
+            input_ids,
+            max_new_tokens=len(gold) + 4,
+            do_sample=False,
+            logits_processor=LogitsProcessorList([forcer]),
+        )
+        row = [t for t in out[0].tolist() if t != tok.pad_token_id][input_ids.shape[1] :]
+        produced = tok.decode(row, skip_special_tokens=True)
+        if len(forcer.logps) != len(gold) or not produced.startswith(continuation):
+            raise RuntimeError(f"forced decoding went out of step: {produced!r} vs {continuation!r}")
+        stops = forcer.after == ord("\n")
+        return _gold_result(-sum(forcer.logps), continuation, all(forcer.hits), stops)
 
     @torch.no_grad()
     def time_prefill(self, prompt: str, repeats: int = 5, warmup: int = 2) -> list[float]:

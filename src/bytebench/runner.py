@@ -41,6 +41,7 @@ def run_model(
     stop: str = "\n",
     budget_factor: float = 2.0,
     budget_extra: int = 8,
+    score_gold: bool = False,
     log_every: int = 100,
 ) -> int:
     out_path = Path(out_path)
@@ -59,6 +60,8 @@ def run_model(
         for (ex, mode), prompt, raw, budget in zip(batch, prompts, out.texts, budgets):
             pred = clean_prediction(raw, stop=stop, max_bytes=budget)
             gold = ex.gold(mode)
+            # The shots show "Answer: <gold>", so the gold continuation starts with a space.
+            gold_score = lm.score_gold(prompt, " " + gold) if score_gold else {}
             records.append({
                 "model": lm.spec.name,
                 "triplet": lm.spec.triplet,
@@ -80,6 +83,7 @@ def run_model(
                 "pred": pred,
                 "raw": raw,
                 **score(pred, gold),
+                **gold_score,
                 "context_bytes": len(ex.context.encode("utf-8")),
                 "context_units": lm.n_units(ex.context),
                 "prompt_bytes": len(prompt.encode("utf-8")),
