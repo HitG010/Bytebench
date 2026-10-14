@@ -15,6 +15,7 @@ import dataclasses
 import gc
 import math
 import time
+from contextlib import contextmanager
 from dataclasses import dataclass
 
 import torch
@@ -114,13 +115,19 @@ class _ForcedBytes(LogitsProcessor):
     The model still picks the plain or the fused-boundary id of each gold byte, so boundaries come
     from the decoding head (no lookahead), as in real generation. Records the log-probability of
     each gold byte (plain + fused), whether greedy decoding would have picked it, the greedy byte,
-    whether the decoder ends a patch at the gold byte (fused id more probable than plain), and the
-    greedy byte after the gold. Bolmo's first decoding step re-emits the last prompt byte, so it is
-    skipped.
+    whether the gold byte ends a patch, and the greedy byte after the gold. Bolmo's first decoding
+    step re-emits the last prompt byte, so it is not recorded.
+
+    ``ends`` (one per gold byte) and ``first`` (the last prompt byte and its flag) force the
+    boundary choice: True keeps only the fused id, False only the plain id, None lets the model
+    choose.
     """
 
-    def __init__(self, gold_ids: list[int], offset: int, eos_id: int):
+    def __init__(self, gold_ids: list[int], offset: int, eos_id: int,
+                 ends: list[bool | None] | None = None, first: tuple[int, bool | None] | None = None):
         self.gold, self.off, self.eos = gold_ids, offset, eos_id
+        self.ends = ends if ends is not None else [None] * len(gold_ids)
+        self.first = first
         self.calls = 0
         self.logps: list[float] = []
         self.hits: list[bool] = []
@@ -128,28 +135,38 @@ class _ForcedBytes(LogitsProcessor):
         self.patch_ends: list[bool] = []
         self.after: int | None = None
 
+    def _keep(self, scores, b: int, end: bool | None):
+        """Mask that keeps the plain and/or the fused id of byte ``b``."""
+        mask = torch.full_like(scores, float("-inf"))
+        if end is not True:
+            mask[0, self.off + b] = 0
+        if end is not False:
+            mask[0, 2 * self.off + 256 + b] = 0
+        return mask
+
     def __call__(self, input_ids, scores):
         self.calls += 1
-        if self.calls == 1:
-            return scores
         off, fused = self.off, 2 * self.off + 256  # plain byte b: off + b; fused: 2 * off + 256 + b
+        if self.calls == 1:
+            if self.first is None or self.first[1] is None:
+                return scores
+            return scores + self._keep(scores, *self.first)
         logp = torch.log_softmax(scores[0].float(), dim=-1)
         byte_logp = torch.logaddexp(logp[off : off + 256], logp[fused : fused + 256])
         greedy = int(byte_logp.argmax())
-        mask = torch.full_like(scores, float("-inf"))
         k = len(self.logps)
         if k < len(self.gold):
             b = self.gold[k] - off
+            end = self.ends[k]
             self.logps.append(float(byte_logp[b]))
             self.hits.append(greedy == b)
             self.greedy.append(greedy)
-            self.patch_ends.append(bool(logp[fused + b] > logp[off + b]))  # greedy picks the larger
-            mask[0, off + b] = 0
-            mask[0, fused + b] = 0
-        else:
-            if self.after is None:
-                self.after = greedy
-            mask[0, self.eos] = 0
+            self.patch_ends.append(bool(logp[fused + b] > logp[off + b]) if end is None else end)  # greedy picks the larger
+            return scores + self._keep(scores, b, end)
+        if self.after is None:
+            self.after = greedy
+        mask = torch.full_like(scores, float("-inf"))
+        mask[0, self.eos] = 0
         return scores + mask
 
 
@@ -249,7 +266,7 @@ class LoadedModel:
         return _gold_result(float(-gold_logp.sum()), continuation, bool((greedy == target).all()), stops)
 
     @torch.no_grad()
-    def trace_gold(self, prompt: str, continuation: str) -> dict:
+    def trace_gold(self, prompt: str, continuation: str, ends: list[bool | None] | None = None) -> dict:
         """Per-unit view of the same computation as ``score_gold`` (batch size 1).
 
         ``units``: [start, end) UTF-8 byte offsets of each unit in ``continuation`` (one byte on
@@ -257,9 +274,12 @@ class LoadedModel:
         ``logp``; ``greedy``: the greedy unit as text; ``patch_end``: the unit ends a patch (byte
         models: the decoder's own boundary choice; subword models: always True); ``after``: the
         greedy unit after the gold.
+
+        ``ends`` (byte models only): patch ends to force, one per UTF-8 byte of prompt +
+        continuation; None lets the model choose (see ``_force_bytes``).
         """
         if self.is_byte:
-            f = self._force_bytes(prompt, continuation)
+            f = self._force_bytes(prompt, continuation, ends)
             show = lambda b: bytes([b]).decode("utf-8", errors="backslashreplace")  # noqa: E731
             return {
                 "units": [[i, i + 1] for i in range(len(f.logps))],
@@ -269,6 +289,8 @@ class LoadedModel:
                 "patch_end": f.patch_ends,
                 "after": show(f.after) if f.after is not None else None,
             }
+        if ends is not None:
+            raise ValueError("forced patch ends exist only for byte models")
         cont, logp = self._subword_logp(prompt, continuation)
         enc = self.tokenizer(continuation, add_special_tokens=False, return_offsets_mapping=True)
         if enc["input_ids"] != cont:
@@ -294,24 +316,64 @@ class LoadedModel:
         rows = self.model(ids).logits[0, len(ctx) - 1 : len(ctx) + len(cont)].float()
         return cont, torch.log_softmax(rows, dim=-1)
 
-    def _force_bytes(self, prompt: str, continuation: str) -> _ForcedBytes:
+    def _force_bytes(self, prompt: str, continuation: str, ends: list[bool | None] | None = None) -> _ForcedBytes:
+        """Run ``_ForcedBytes`` through Bolmo's ``generate``.
+
+        ``ends``: patch ends to force, one per UTF-8 byte of prompt + continuation (None: the model
+        chooses). Prompt bytes are forced in the prefill boundary mask, except the last one, which
+        Bolmo decides in its first decoding step (the boundary predictor looks one byte ahead).
+        Continuation bytes are forced in the decoder's boundary choice.
+        """
         from transformers import LogitsProcessorList
 
         tok = self.tokenizer
         gold = self.encode(continuation)
-        forcer = _ForcedBytes(gold, tok.offset, tok.eos_token_id)
         input_ids = tok([prompt], return_tensors="pt")["input_ids"].to(self.device)
-        out = self.model.generate(
-            input_ids,
-            max_new_tokens=len(gold) + 4,
-            do_sample=False,
-            logits_processor=LogitsProcessorList([forcer]),
-        )
+        n = len(prompt.encode("utf-8"))
+        if ends is None:
+            ends = [None] * (n + len(gold))
+        if len(ends) != n + len(gold) or input_ids.shape[1] != n + 1:
+            raise ValueError(f"{len(ends)} forced ends and {input_ids.shape[1]} input ids for {n} + {len(gold)} bytes")
+        last = int(input_ids[0, -1]) - tok.offset
+        forcer = _ForcedBytes(gold, tok.offset, tok.eos_token_id, ends[n:], (last, ends[n - 1]))
+        prefill = {i + 1: v for i, v in enumerate(ends[: n - 1]) if v is not None}  # mask position 0 is BOS
+        with self._prefill_override(prefill):
+            out = self.model.generate(
+                input_ids,
+                max_new_tokens=len(gold) + 4,
+                do_sample=False,
+                logits_processor=LogitsProcessorList([forcer]),
+            )
         row = [t for t in out[0].tolist() if t != tok.pad_token_id][input_ids.shape[1] :]
         produced = tok.decode(row, skip_special_tokens=True)
         if len(forcer.logps) != len(gold) or not produced.startswith(continuation):
             raise RuntimeError(f"forced decoding went out of step: {produced!r} vs {continuation!r}")
         return forcer
+
+    @contextmanager
+    def _prefill_override(self, flags: dict[int, bool]):
+        """Overwrite Bolmo's prefill boundary mask at the given positions during one ``generate``."""
+        if not flags:
+            yield
+            return
+        inner = self.model.model
+        own = inner.prefill_boundary_prediction_forward
+        calls = []
+
+        def forced(*args, **kwargs):
+            mask = own(*args, **kwargs).clone()
+            for i, v in flags.items():
+                mask[0, i] = v
+            calls.append(1)
+            return mask
+
+        inner.prefill_boundary_prediction_forward = forced  # instance attribute hides the method
+        try:
+            yield
+        finally:
+            del inner.prefill_boundary_prediction_forward
+        if len(calls) != 1:
+            raise RuntimeError(f"the prefill boundary mask was computed {len(calls)} times, expected once")
 
     @torch.no_grad()
     def time_prefill(self, prompt: str, repeats: int = 5, warmup: int = 2) -> list[float]:
