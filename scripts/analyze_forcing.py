@@ -1,12 +1,14 @@
 """Intervention test of the repeat mechanism: count errors with forced patch boundaries.
 
     python scripts/analyze_forcing.py --natural results/runs_t1/results/runs --forced results/force_t1/results/runs
+    python scripts/analyze_forcing.py --forced results/force_t1/results/runs results/force_split_t1/results/runs \
+        --out results/force_split_t1/results/runs/summary.md
 
 Compares Bolmo's own traces (scripts/trace_runs.py) with the traces under forced boundaries
-(--boundaries parent_runs, flip_runs, parent) on the same runs, and checks the four predictions in
-docs/repeat_mechanism.md. Runs: 2 or more bytes, not at the end of the ID, grouped by Bolmo's own
+(--boundaries parent_runs, flip_runs, parent, parent_runs_in, parent_runs_out) on the same runs,
+and checks predictions 1-4 and 7-8 in docs/repeat_mechanism.md. Runs: 2 or more bytes, not at the end of the ID, grouped by Bolmo's own
 input patching (same as the parent's tokens, or different), as in analyze_runs.py.
-Prints Markdown and writes it to <forced>/summary.md.
+Prints Markdown and writes it to --out (default: <first forced folder>/summary.md).
 """
 
 from __future__ import annotations
@@ -21,7 +23,7 @@ from analyze_runs import _mh_difference, kind, table
 
 from bytebench.repeats import Run, byte_runs, run_outcome
 
-CONDITIONS = ["own", "parent_runs", "flip_runs", "parent"]
+CONDITIONS = ["own", "parent_runs", "flip_runs", "parent", "parent_runs_in", "parent_runs_out"]
 GROUPS = [(True, "same"), (False, "different")]
 
 
@@ -113,7 +115,8 @@ def analyze(model: str, traces: dict[str, dict], parent: dict[str, dict]) -> lis
 
     lines = []
     for group, name in GROUPS:
-        for a, b in [("parent_runs", "own"), ("flip_runs", "parent_runs"), ("parent", "parent_runs")]:
+        for a, b in [("parent_runs", "own"), ("flip_runs", "parent_runs"), ("parent", "parent_runs"),
+                     ("parent_runs_in", "own"), ("parent_runs_out", "own"), ("parent_runs_in", "parent_runs_out")]:
             if a in traces and b in traces:
                 lines.append([name, f"{a} − {b}", fmt(*boot(rows, paired(group, a, b))),
                               fmt(*boot(rows, paired(group, a, b, "miss")))])
@@ -150,6 +153,7 @@ def analyze(model: str, traces: dict[str, dict], parent: dict[str, dict]) -> lis
     out += table(["Cell", "Items"] + conds + ["parent model"], lines) + [""]
 
     out += predictions(rows, traces)
+    out += split_predictions(rows, traces)
     return out
 
 
@@ -179,27 +183,46 @@ def predictions(rows: list[dict], traces: dict) -> list[str]:
     ]
 
 
+def split_predictions(rows: list[dict], traces: dict) -> list[str]:
+    """Predictions 7 and 8: input-only and output-only forcing (final model; Stage 1 for comparison)."""
+    if not {"own", "parent_runs_in", "parent_runs_out"} <= set(traces):
+        return []
+    out_drop = boot(rows, paired(False, "own", "parent_runs_out"))
+    in_vs_out = boot(rows, paired(False, "parent_runs_in", "parent_runs_out"))
+    verdict = lambda ok: "supported" if ok else "not supported"  # noqa: E731
+    return [
+        "Predictions 7-8 (docs/repeat_mechanism.md), runs with different own patching:", "",
+        f"7. parent_runs_out lowers count errors: decrease {fmt(*out_drop)}. **{verdict(out_drop[1] > 0)}**",
+        f"8. parent_runs_in leaves more count errors than parent_runs_out: {fmt(*in_vs_out)}. "
+        f"**{verdict(in_vs_out[1] > 0)}**",
+        "",
+    ]
+
+
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--natural", default="results/runs_t1/results/runs")
-    ap.add_argument("--forced", default="results/force_t1/results/runs")
+    ap.add_argument("--forced", nargs="+", default=["results/force_t1/results/runs"], help="folders with forced traces")
+    ap.add_argument("--out", default=None, help="default: <first forced folder>/summary.md")
     ap.add_argument("--triplet", default="bolmo1b")
     args = ap.parse_args()
 
-    natural, forced = Path(args.natural), Path(args.forced)
+    natural, forced = Path(args.natural), [Path(f) for f in args.forced]
     parent = load(natural / f"{args.triplet}-parent.jsonl")
     lines = ["# Intervention test: forced patch boundaries (T1 main run, Bolmo-1B set)", ""]
     for role in ["final", "stage1"]:
         traces = {"own": load(natural / f"{args.triplet}-{role}.jsonl")}
         for c in CONDITIONS[1:]:
-            t = load(forced / f"{args.triplet}-{role}.{c}.jsonl")
-            if t:
-                traces[c] = t
+            for folder in forced:
+                t = load(folder / f"{args.triplet}-{role}.{c}.jsonl")
+                if t:
+                    traces[c] = t
         if len(traces) > 1:
             lines += analyze(f"{args.triplet}-{role}", traces, parent)
     text = "\n".join(lines) + "\n"
-    forced.mkdir(parents=True, exist_ok=True)
-    (forced / "summary.md").write_text(text)
+    out = Path(args.out) if args.out else forced[0] / "summary.md"
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(text)
     print(text)
 
 
