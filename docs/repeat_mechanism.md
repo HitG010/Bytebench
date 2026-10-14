@@ -293,7 +293,20 @@ per model are the same as in the main run. The parent's token ends change 9.7 (f
    boundaries cannot be taken from the parent's tokenizer during generation, because a token
    boundary can depend on bytes that do not exist yet.
 
-### Possible next test
+## Input-only and output-only forcing: plan and predictions
 
-Forced decoding with output-only forcing (`parent_runs` on the output bytes only) and input-only
-forcing, to separate the two parts of the effect in the forced-decoding test.
+Written on 15 October 2026, before the run.
+
+**Method.** The forced-decoding test again, on the same items, with two more conditions:
+`parent_runs_out` (the parent's token ends at the runs in the output only) and `parent_runs_in`
+(in the input only). The model chooses all other boundaries. Final and Stage 1. Same checks and
+analysis as the first forced-decoding test.
+
+**Predictions** (final model, runs with different own patching):
+
+7. `parent_runs_out` lowers count errors (paired decrease, CI above 0).
+8. `parent_runs_in` leaves more count errors than `parent_runs_out` (paired difference, CI above
+   0).
+
+For Stage 1 (no formal prediction): input-only forcing also lowers count errors, because the input
+boundaries had a large effect on Stage 1 in free generation.
