@@ -114,6 +114,9 @@ Source: Minixhofer et al., "Retrofitting language models to operate over bytes",
 - [ ] Run the Bwen-8B set (Qwen3-8B-Base, Bwen-8B-Stage1, Bwen-8B) on an A100 or L4 in bf16.
 - [ ] Run full T1 and T2: final number of items, both modes, 3 seeds.
 - [ ] Before that, change the canonical mode: use shots with noisy text and clean answers (the 1B main run with clean shots was at the floor). Write a new preregistration for it.
+  - [x] Design: matched shots (each prompt's shots show the same noise as the test item; clean answers in canonical mode, answers as written in copy mode). Each clean item runs once per noise type with the same shots as its noisy draw. Config: `configs/t1_canonical.yaml` (draft).
+  - [ ] Pilot on t1-00000..t1-00099 (1B set, both modes).
+  - [ ] Preregistration (`docs/preregistration_canonical.md`), then the main run on new items t1-01000..t1-01299.
 - [ ] Do a human check of 150 items. If possible, use two annotators and report agreement.
 
 **Exit:** Full results for two model sets.
