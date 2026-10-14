@@ -235,3 +235,65 @@ in the main run (`scripts/analyze.py` on the parent's main-run results and the n
 
 Open question (no prediction): the change under the noise types where the final model lost less
 accuracy than the parent in the main run.
+
+## Free generation with the parent's input boundaries: results
+
+Kaggle kernel `devyashb/bytebench-prefill-t1`, code build `build-789d0cc2ad27`, 14–15 October
+2026, 80 minutes. Same data (identical SHA-256) as the main run. Command:
+`scripts/analyze_prefill.py`. Full tables: `results/prefill_t1/results/prefill/summary.md` (not in
+git).
+
+Checks: 6,665 records per model. The forcing check passed for both models, and the 20 free outputs
+per model are the same as in the main run. The parent's token ends change 9.7 (final) and 10.2
+(Stage 1) prefill flags per prompt (of approximately 480 bytes).
+
+### Strict EM, own input boundaries (main run) and the parent's (paired by item)
+
+| Cell | Final: own | Final: parent's | Change | Stage 1: own | Stage 1: parent's | Change |
+|---|---|---|---|---|---|---|
+| clean | 0.923 | 0.921 | −0.002 [−0.013, +0.009] | 0.582 | 0.772 | **+0.190** [+0.161, +0.220] |
+| repeat | 0.755 | 0.768 | +0.013 [−0.011, +0.039] | 0.251 | 0.460 | **+0.209** [+0.175, +0.245] |
+| separator_swap | 0.923 | 0.896 | **−0.027** [−0.047, −0.010] | 0.434 | 0.593 | +0.158 [+0.114, +0.205] |
+| zero_width | 0.793 | 0.774 | −0.019 [−0.039, +0.002] | 0.379 | 0.514 | +0.134 [+0.102, +0.168] |
+| random_case | 0.842 | 0.828 | −0.014 [−0.033, +0.004] | 0.415 | 0.634 | +0.218 [+0.181, +0.257] |
+| other 6 noise types | | | −0.000 to +0.013, all CIs include 0 | | | +0.022 to +0.213 |
+
+### Predictions
+
+| # | Prediction | Result |
+|---|---|---|
+| 5 | Strict EM in the repeat cell goes up (final) | +0.013 [−0.011, +0.039]. **Not supported** |
+| 6 | Strict EM on clean items goes down by less than 0.01 (final) | −0.002 [−0.013, +0.009]. **Supported** |
+
+### DiD against the parent model (strict EM)
+
+- **Final:** almost no change. Repeat −0.117 → −0.101 (the CIs overlap). The five noise types where
+  the final model lost less accuracy than the parent keep their advantage (for example antspeak
+  +0.122 → +0.128, random_case +0.117 → +0.113).
+- **Stage 1:** clean accuracy goes up more than the noisy accuracy, so most DiD values go down.
+  The antspeak advantage disappears (+0.189 → +0.021 [−0.011, +0.052]). Thus a part of Stage 1's
+  apparent robustness in the main run came from its low clean accuracy.
+
+### What the results show
+
+1. **For the final model, the input boundaries are not the problem.** The parent's input
+   boundaries do not decrease its repeat errors in free generation, and they do not change its
+   robustness advantages. They decrease its accuracy a little under separator_swap.
+2. **Thus the effect in the forced-decoding test comes mostly from the output boundaries.**
+   That test forced the input and the output boundaries together. Because the input boundaries
+   alone change almost nothing, the decoder's own patch choices during generation are the most
+   probable cause. (The two measurements are different: count errors under forced decoding and
+   strict EM in free generation. A forced-decoding test with output-only forcing can confirm this.)
+3. **For Stage 1, the input boundaries are a large problem.** With the parent's input boundaries,
+   Stage 1 gains 0.12 to 0.22 strict EM in every cell (clean 0.582 → 0.772). Stage 1's boundary
+   predictor is a main cause of its weak copying. The Stage-2 training makes the final model
+   tolerant of its own input boundaries.
+4. **No simple fix at inference time for the final model.** The input boundaries are known
+   before generation and can be forced, but this does not help the final model. The output
+   boundaries cannot be taken from the parent's tokenizer during generation, because a token
+   boundary can depend on bytes that do not exist yet.
+
+### Possible next test
+
+Forced decoding with output-only forcing (`parent_runs` on the output bytes only) and input-only
+forcing, to separate the two parts of the effect in the forced-decoding test.

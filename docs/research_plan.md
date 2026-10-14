@@ -92,7 +92,8 @@ Source: Minixhofer et al., "Retrofitting language models to operate over bytes",
 - [x] Do the preregistered T1 main run (900 new items, Kaggle 2 × T4). Results: `docs/main_t1.md`. H1a 3 of 5, H1b, H2 and H3 supported. Canonical mode is at the floor and cannot answer RQ2 with clean shots.
 - [x] Analyse the repeat weakness (`docs/repeat_mechanism.md`). Count errors occur where Bolmo's patches do not follow the parent's tokens (+0.195 within character type and run length).
 - [x] Intervention test: force the parent's token boundaries on Bolmo and measure the count errors again (`docs/repeat_mechanism.md`). Partly causal: the parent's boundaries halve the final model's count errors on runs with different patching (0.307 → 0.149); one inverted boundary gives misses at 61% of good runs. Predictions 2–4 supported for the final model; prediction 1 not supported.
-- [ ] Free generation with the parent's token boundaries in the prefill only (a possible fix at inference time). Plan and predictions: `docs/repeat_mechanism.md`.
+- [x] Free generation with the parent's token boundaries in the prefill only (`docs/repeat_mechanism.md`). Final: no change in repeat EM (+0.013 [−0.011, +0.039]; prediction 5 not supported), clean unchanged (prediction 6 supported). Stage 1: +0.12 to +0.22 EM in every cell.
+- [ ] Optional: forced decoding with output-only and input-only forcing, to separate the two parts of the effect.
 
 **Exit:** DiD with confidence intervals for 3 or more perturbation types.
 
