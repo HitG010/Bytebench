@@ -211,7 +211,27 @@ digit IDs, where the final model stops making boundaries, is one example.
 - The predictions were written before the run, but this analysis is not part of the
   preregistration.
 
-### Possible next test
+## Free generation with the parent's input boundaries: plan and predictions
 
-Free generation with the parent's token boundaries in the prefill only (a possible fix at
-inference time), measured with strict EM on the repeat cell and the clean items.
+Written on 14 October 2026, before the run.
+
+**Method.** Free greedy generation, as in the main run (copy mode, all 6,665 items per model,
+same prompts, output cap, GPU type, kernels and float32), but Bolmo's prefill boundaries are the
+parent's token ends (`scripts/run_eval.py --prefill-boundaries parent`). The last prompt byte and
+all output boundaries stay Bolmo's own choice. This fix is possible at inference time, because the
+prompt is known before generation. No gold scoring. Final and Stage 1.
+
+Checks: before each model, forcing the model's own prefill boundaries on 20 prompts must give the
+same output as free generation, and these free outputs must be the same as in the main run.
+
+**Analysis.** Paired by item against the main-run outputs of the same model: change in strict EM
+for each noise type and for clean items (95% item bootstrap CI). DiD against the parent model as
+in the main run (`scripts/analyze.py` on the parent's main-run results and the new results).
+
+**Predictions** (final model):
+
+5. Strict EM in the repeat cell goes up (paired CI above 0).
+6. Strict EM on clean items goes down by less than 0.01.
+
+Open question (no prediction): the change under the noise types where the final model lost less
+accuracy than the parent in the main run.
