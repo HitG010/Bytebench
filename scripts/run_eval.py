@@ -3,16 +3,25 @@
     python scripts/run_eval.py --limit 50 --seeds 0 --modes copy   # quick pilot
     python scripts/run_eval.py --config configs/t1_main.yaml --offset 100   # main run, pilot items excluded
     python scripts/run_eval.py --mlstm-backend native     # if Triton does not work on this GPU
+    python scripts/run_eval.py --config configs/t1_main.yaml --offset 100 --roles final stage1 \
+        --prefill-boundaries parent --no-score-gold --output-dir results/prefill   # repeat mechanism
+
+``--prefill-boundaries parent`` gives Bolmo the parent's token ends as prefill boundaries (output
+patches stay its own). Before each model, the first ``--check`` prompts must give the same output
+when the model's own prefill boundaries are forced.
 """
 
 from __future__ import annotations
 
 import argparse
+import json
+from pathlib import Path
 
 import yaml
 
 from bytebench.models import default_device, load_model, load_specs
-from bytebench.runner import output_path, run_model
+from bytebench.prompts import build_prompt, select_shots
+from bytebench.runner import byte_budget, check_prefill_forcing, output_path, run_model
 from bytebench.schema import load_examples
 
 
@@ -29,6 +38,10 @@ def main() -> None:
     ap.add_argument("--seeds", type=int, nargs="+", default=None, help="use only these perturbation seeds")
     ap.add_argument("--modes", nargs="+", default=None, choices=["copy", "canonical"])
     ap.add_argument("--output-dir", default=None, help="default: output_dir from the config")
+    ap.add_argument("--prefill-boundaries", choices=["own", "parent"], default="own",
+                    help="byte models: prefill patch boundaries (parent: the parent's token ends)")
+    ap.add_argument("--no-score-gold", action="store_true", help="skip the gold scoring (forced decoding)")
+    ap.add_argument("--check", type=int, default=20, help="with --prefill-boundaries: test the forcing on N prompts first")
     args = ap.parse_args()
     cfg = yaml.safe_load(open(args.config))
 
@@ -46,9 +59,32 @@ def main() -> None:
     task = clean[0].task
     dec, prm = cfg["decoding"], cfg["prompt"]
 
-    for spec in load_specs(triplets=args.triplets or cfg["triplets"], roles=args.roles or cfg["roles"]):
+    specs = load_specs(triplets=args.triplets or cfg["triplets"], roles=args.roles or cfg["roles"])
+    prefill_tokenizer = {}
+    if args.prefill_boundaries == "parent":
+        from transformers import AutoTokenizer
+
+        if any(spec.kind != "byte" for spec in specs) or dec["batch_size"] != 1:
+            raise SystemExit("--prefill-boundaries parent: byte models and batch size 1 only")
+        for t in {spec.triplet for spec in specs}:
+            (parent,) = load_specs(triplets=[t], roles=["parent"])
+            prefill_tokenizer[t] = AutoTokenizer.from_pretrained(parent.repo, revision=parent.revision)
+
+    for spec in specs:
         lm = load_model(spec, device=args.device, dtype=args.dtype, mlstm_backend=args.mlstm_backend)
         try:
+            if prefill_tokenizer and args.check:
+                # The free outputs are saved, to compare them with the run that used the own boundaries.
+                mode = (args.modes or prm["modes"])[0]
+                check = Path(args.output_dir or cfg["output_dir"]) / "checks" / f"{spec.name}.jsonl"  # not in the task folder
+                check.parent.mkdir(parents=True, exist_ok=True)
+                with open(check, "w") as f:
+                    for ex in examples[: args.check]:
+                        prompt = build_prompt(ex, select_shots(shot_pool, ex, prm["n_shots"], cfg["seed"]), mode)
+                        budget = byte_budget(ex.gold(mode), dec["max_new_bytes_factor"], dec["max_new_bytes_extra"])
+                        raw = check_prefill_forcing(lm, prompt, budget, dec["stop"])
+                        f.write(json.dumps({"key": ex.key, "mode": mode, "raw": raw}, ensure_ascii=False) + "\n")
+                print(f"[{spec.name}] prefill forcing check passed on {args.check} prompts -> {check}", flush=True)
             run_model(
                 lm,
                 examples,
@@ -61,7 +97,8 @@ def main() -> None:
                 stop=dec["stop"],
                 budget_factor=dec["max_new_bytes_factor"],
                 budget_extra=dec["max_new_bytes_extra"],
-                score_gold=dec.get("score_gold", False),
+                score_gold=dec.get("score_gold", False) and not args.no_score_gold,
+                prefill_tokenizer=prefill_tokenizer.get(spec.triplet),
             )
         finally:
             lm.unload()
