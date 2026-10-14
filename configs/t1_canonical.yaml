@@ -1,0 +1,42 @@
+# T1 canonical mode v2 (RQ2). Draft: freeze it together with docs/preregistration_canonical.md.
+# The shots show the same noise as the test item ("matched" shots); in canonical mode their answers
+# are the clean IDs, in copy mode the IDs as written. Each clean item runs once per noise type, with
+# the same shots as its noisy draw. Noise types and rates as in the T1 main run (configs/t1_main.yaml).
+# Items: the generator is sequential, so t1-00000..t1-00999 are the same as in the T1 main run.
+# Pilot: t1-00000..t1-00099 (--limit 100). Main run: new items t1-01000..t1-01299 (--offset 1000).
+
+seed: 13
+triplets: [bolmo1b]
+roles: [parent, stage1, final]
+
+data:
+  clean: data/processed/t1_canon_clean.jsonl
+  perturbed: data/processed/t1_canon_perturbed.jsonl
+  n_examples: 1300
+  seeds: [0]
+
+perturbations:
+  - {name: antspeak, rates: [1.0], target: answer}
+  - {name: drop, rates: [0.1], target: answer}
+  - {name: repeat, rates: [0.1], target: answer}
+  - {name: random_case, rates: [0.5], target: answer}
+  - {name: space_insert, rates: [0.1], target: answer}
+  - {name: space_delete, rates: [1.0], target: answer}          # deterministic at rate 1.0
+  - {name: separator_swap, rates: [1.0], target: answer}
+  - {name: punct_insert, rates: [0.1], target: context}
+  - {name: homoglyph, rates: [0.2], target: answer, seeds: [0, 1, 2]}  # only IDs with letters change
+  - {name: zero_width, rates: [0.1], target: answer}
+
+prompt:
+  n_shots: 4
+  modes: [copy, canonical]
+  shots: matched
+
+decoding:
+  batch_size: 1
+  stop: "\n"
+  max_new_bytes_factor: 2.0
+  max_new_bytes_extra: 8
+  score_gold: false
+
+output_dir: results/canonical_v2

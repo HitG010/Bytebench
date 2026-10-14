@@ -5,6 +5,7 @@
     python scripts/run_eval.py --mlstm-backend native     # if Triton does not work on this GPU
     python scripts/run_eval.py --config configs/t1_main.yaml --offset 100 --roles final stage1 \
         --prefill-boundaries parent --no-score-gold --output-dir results/prefill   # repeat mechanism
+    python scripts/run_eval.py --config configs/t1_canonical.yaml --limit 100   # canonical v2 pilot
 
 ``--prefill-boundaries parent`` gives Bolmo the parent's token ends as prefill boundaries (output
 patches stay its own). Before each model, the first ``--check`` prompts must give the same output
@@ -41,6 +42,7 @@ def main() -> None:
     ap.add_argument("--prefill-boundaries", choices=["own", "parent"], default="own",
                     help="byte models: prefill patch boundaries (parent: the parent's token ends)")
     ap.add_argument("--no-score-gold", action="store_true", help="skip the gold scoring (forced decoding)")
+    ap.add_argument("--shots", choices=["clean", "matched"], default=None, help="default: prompt.shots from the config, else clean")
     ap.add_argument("--check", type=int, default=20, help="with --prefill-boundaries: test the forcing on N prompts first")
     args = ap.parse_args()
     cfg = yaml.safe_load(open(args.config))
@@ -99,6 +101,7 @@ def main() -> None:
                 budget_extra=dec["max_new_bytes_extra"],
                 score_gold=dec.get("score_gold", False) and not args.no_score_gold,
                 prefill_tokenizer=prefill_tokenizer.get(spec.triplet),
+                shots=args.shots or prm.get("shots", "clean"),
             )
         finally:
             lm.unload()
