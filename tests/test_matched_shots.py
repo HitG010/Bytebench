@@ -35,3 +35,14 @@ def test_jobs_run_clean_items_once_per_noise_block():
     expected = {(ex.id, shots_label(PerturbSpec(n.perturbation, n.rate, n.target))) for n in noisy for ex in items if ex.id == n.id}
     assert sorted(clean_jobs) == sorted(expected)
     assert len(_jobs(items + noisy, ["copy", "canonical"], "clean")) == 2 * len(items + noisy)
+
+
+def test_half_noisy_shots():
+    ex = POOL[0]
+    all_noisy = select_matched_shots(POOL, ex, 4, 13, REPEAT)
+    half = select_matched_shots(POOL, ex, 4, 13, REPEAT, n_noisy=2)
+    assert sum(s.perturbation == "repeat" for s in half) == 2
+    assert sorted(s.id for s in half) == sorted(s.id for s in all_noisy)  # the same items, two shown clean
+    assert all(s.span == s.canonical for s in half if s.perturbation == "clean")
+    assert half == select_matched_shots(POOL, ex, 4, 13, REPEAT, n_noisy=2)
+    assert select_matched_shots(POOL, ex, 4, 13, REPEAT, n_noisy=4) == all_noisy

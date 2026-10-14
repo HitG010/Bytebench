@@ -1,6 +1,7 @@
 # T1 canonical mode v2 (RQ2). Draft: freeze it together with docs/preregistration_canonical.md.
-# The shots show the same noise as the test item ("matched" shots); in canonical mode their answers
-# are the clean IDs, in copy mode the IDs as written. Each clean item runs once per noise type, with
+# Matched shots: 4 items that the test item's noise changes, 2 shown with the noise and 2 clean, in
+# a random order fixed per item; in canonical mode the answers are the clean IDs, in copy mode the
+# IDs as shown. Each clean item runs once per noise type, with
 # the same shots as its noisy draw. Noise types and rates as in the T1 main run (configs/t1_main.yaml).
 # Items: the generator is sequential, so t1-00000..t1-00999 are the same as in the T1 main run.
 # Pilot: t1-00000..t1-00099 (--limit 100). Main run: new items t1-01000..t1-01299 (--offset 1000).
@@ -31,6 +32,7 @@ prompt:
   n_shots: 4
   modes: [copy, canonical]
   shots: matched
+  noisy_shots: 2            # pilot 2: 2 noisy + 2 clean shots (pilot 1: all 4 noisy, docs/pilot_canonical.md)
 
 decoding:
   batch_size: 1

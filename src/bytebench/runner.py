@@ -93,9 +93,11 @@ def run_model(
     log_every: int = 100,
     prefill_tokenizer=None,
     shots: str = "clean",
+    noisy_shots: int | None = None,
 ) -> int:
     """``prefill_tokenizer``: if given, byte models use its token ends as prefill boundaries (batch size 1).
-    ``shots``: clean (the same clean shots for every draw) or matched (``_jobs``)."""
+    ``shots``: clean (the same clean shots for every draw) or matched (``_jobs``); ``noisy_shots``:
+    with matched shots, how many show the noise (default: all)."""
     out_path = Path(out_path)
     done = _done_keys(out_path)
     label = lambda sp: "clean" if sp is None else shots_label(sp)  # noqa: E731
@@ -107,7 +109,7 @@ def run_model(
         batch = jobs[start : start + batch_size]
         prompts = [
             build_prompt(ex, select_shots(shot_pool, ex, n_shots, shot_seed) if sp is None
-                         else select_matched_shots(shot_pool, ex, n_shots, shot_seed, sp), m)
+                         else select_matched_shots(shot_pool, ex, n_shots, shot_seed, sp, noisy_shots), m)
             for ex, m, sp in batch
         ]
         budgets = [byte_budget(ex.gold(m), budget_factor, budget_extra) for ex, m, _ in batch]

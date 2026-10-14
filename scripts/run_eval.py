@@ -102,6 +102,7 @@ def main() -> None:
                 score_gold=dec.get("score_gold", False) and not args.no_score_gold,
                 prefill_tokenizer=prefill_tokenizer.get(spec.triplet),
                 shots=args.shots or prm.get("shots", "clean"),
+                noisy_shots=prm.get("noisy_shots"),
             )
         finally:
             lm.unload()

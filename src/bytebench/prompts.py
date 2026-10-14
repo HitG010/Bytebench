@@ -32,16 +32,19 @@ def shots_label(spec) -> str:
     return f"{spec.name}@{spec.rate}"
 
 
-def select_matched_shots(pool: Sequence[Example], ex: Example, k: int, seed: int, spec) -> list[Example]:
-    """Pick ``k`` shots with the same slot as ``ex`` (never ``ex`` itself) that show the noise ``spec``.
+def select_matched_shots(pool: Sequence[Example], ex: Example, k: int, seed: int, spec,
+                         n_noisy: int | None = None) -> list[Example]:
+    """Pick ``k`` shots with the same slot as ``ex`` (never ``ex`` itself) for the noise ``spec``.
 
-    Each shot is the perturbed draw (seed 0) of a clean pool item; draws that the noise does not
-    change or that fail the validity filter are skipped. The shots are fixed per (item, seed, noise),
-    so the clean and the noisy version of an item get the same shots. In copy mode a shot's answer
-    is its noisy span, in canonical mode its clean form.
+    The shots are pool items that the noise changes (draw seed 0; draws that fail the validity filter
+    are skipped). ``n_noisy`` of them (default: all) are shown with the noise and the others clean,
+    in a random order. The shots are fixed per (item, seed, noise), so the clean and the noisy
+    version of an item get the same shots. In copy mode a shot's answer is its span as shown, in
+    canonical mode its clean form.
     """
     from .perturb import check_valid, perturb_example
 
+    n_noisy = k if n_noisy is None else n_noisy
     candidates = [s for s in pool if s.slot == ex.slot and s.id != ex.id]
     rng = random.Random(f"shots|{ex.id}|{seed}|{spec.name}|{spec.rate}|{spec.target}")
     rng.shuffle(candidates)
@@ -49,8 +52,10 @@ def select_matched_shots(pool: Sequence[Example], ex: Example, k: int, seed: int
     for s in candidates:
         noisy = perturb_example(s, spec, 0)
         if noisy.meta["changed"] and check_valid(noisy)[0]:
-            shots.append(noisy)
+            shots.append(noisy if len(shots) < n_noisy else s)
             if len(shots) == k:
+                if n_noisy < k:
+                    rng.shuffle(shots)
                 return shots
     raise ValueError(f"only {len(shots)} shots with {spec.name} for slot {ex.slot!r}, need {k}")
 
