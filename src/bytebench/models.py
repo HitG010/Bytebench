@@ -196,9 +196,22 @@ class LoadedModel:
         return len(self.encode(text))
 
     @torch.no_grad()
-    def generate(self, prompts: list[str], max_new_bytes: int, stop: str = "\n") -> BatchOutput:
+    def generate(self, prompts: list[str], max_new_bytes: int, stop: str = "\n",
+                 prefill_ends: list[bool | None] | None = None) -> BatchOutput:
+        """Greedy generation until ``stop`` or ``max_new_bytes``.
+
+        ``prefill_ends`` (byte models, one prompt only): patch ends to force in the prefill, one per
+        UTF-8 byte of the prompt; None lets the model choose. The last prompt byte must be None:
+        Bolmo decides it in its first decoding step. The output patches stay the model's own.
+        """
         from transformers import StoppingCriteriaList
 
+        prefill = {}
+        if prefill_ends is not None:
+            n = len(prompts[0].encode("utf-8"))
+            if not self.is_byte or len(prompts) != 1 or len(prefill_ends) != n or prefill_ends[-1] is not None:
+                raise ValueError("prefill_ends: byte models, one prompt, one flag per byte, last flag None")
+            prefill = {i + 1: v for i, v in enumerate(prefill_ends[:-1]) if v is not None}  # position 0 is BOS
         tok = self.tokenizer
         enc = tok(prompts, return_tensors="pt", padding=True)
         input_ids = enc["input_ids"].to(self.device)
@@ -208,7 +221,8 @@ class LoadedModel:
         t0 = time.perf_counter()
         if self.is_byte:
             criteria = StoppingCriteriaList([StopOnString(tok, stop, prompt_len=0)])
-            out = self.model.generate(input_ids, stopping_criteria=criteria, **common)
+            with self._prefill_override(prefill):
+                out = self.model.generate(input_ids, stopping_criteria=criteria, **common)
         else:
             plen = input_ids.shape[1]
             criteria = StoppingCriteriaList([StopOnString(tok, stop, prompt_len=plen)])
