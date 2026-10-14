@@ -61,3 +61,46 @@ results/canonical_v2_pilot`. Results: `results/canonical_v2_pilot/` (not in git)
    homoglyph, random_case, separator_swap, space_delete, space_insert and zero_width.
    punct_insert (ID not changed) is a control. antspeak, drop and repeat are reported but not
    tested.
+
+## Pilot 2: 2 noisy + 2 clean shots (15 October 2026)
+
+**Run.** Kaggle kernel `devyashb/bytebench-canonical-pilot2`, code build `build-7da6d6228b1e`,
+the same 100 items and models, about 50 minutes. Config as in pilot 1 with `noisy_shots: 2`
+(`n_examples: 1300`, all 10 noise types). Results: `results/canonical_v2_pilot2/` (not in git).
+
+**The clean baseline is fixed.** Clean-item accuracy, parent, antspeak block: copy 0.54 → 0.83,
+canonical 0.73 → 0.89. In the other blocks the parent's clean accuracy is now 0.88–1.00 in both
+modes.
+
+**Canonical mode, noisy items** (strict EM; parent / Stage 1 / final): homoglyph 0.39 / 0.23 /
+0.36, random_case 0.27 / 0.20 / 0.27, separator_swap 0.28 / 0.17 / 0.25, space_delete 0.50 / 0.29 /
+0.36 (14 items), space_insert 0.24 / 0.15 / 0.22, zero_width 0.28 / 0.10 / 0.32. The models
+remove the noise less often than with 4 noisy shots, but these cells are not at the floor.
+antspeak, drop and repeat stay at the floor (0.00–0.03).
+
+**The DiD is not a good primary measure here.** Clean accuracy is different between the models
+and between the blocks (zero_width block, canonical: parent 0.95, final 0.78). The canonical DiD
+final − parent for zero_width is +0.200 [+0.050, +0.367], but on the items that both models answer
+correctly when clean (conditional retention) the difference is only +0.043 [−0.106, +0.191].
+Stage 1 has a clean accuracy of about 0.5, so its DiD values against the parent (+0.24 to +0.44
+in canonical mode) mostly show that it has less to lose.
+
+**Conditional retention, final − parent, pooled over the six recoverable noise types** (one value
+per item: the mean over its noise blocks; 95% bootstrap CI):
+
+| Measure | Pilot 1 | Pilot 2 |
+|---|---|---|
+| Copy mode | +0.019 [−0.022, +0.062] (89 items) | +0.019 [−0.029, +0.068] (91 items) |
+| Canonical mode | −0.025 [−0.106, +0.054] (87 items) | −0.012 [−0.082, +0.056] (90 items) |
+| RQ2 contrast (canonical − copy) | −0.032 [−0.129, +0.065] (86 items) | −0.027 [−0.117, +0.061] (90 items) |
+
+The contrast has the direction of P2 in both pilots, but it is small. Its item SD is about 0.44,
+so a CI half-width of 0.05 needs about 300 items in the test and 0.03 about 850.
+
+**Decisions for the main run** (`docs/preregistration_canonical.md`):
+
+1. Keep 2 noisy + 2 clean shots.
+2. Primary measure: conditional retention, pooled over the six recoverable noise types.
+3. Run only the six recoverable noise types and the punct_insert control. antspeak, drop and
+   repeat are at the floor in both pilots; their pilot results are the reported results.
+4. 900 new items (t1-01000..t1-01899), for a CI half-width of about 0.03.
