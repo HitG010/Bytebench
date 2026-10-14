@@ -279,11 +279,9 @@ per model are the same as in the main run. The parent's token ends change 9.7 (f
 1. **For the final model, the input boundaries are not the problem.** The parent's input
    boundaries do not decrease its repeat errors in free generation, and they do not change its
    robustness advantages. They decrease its accuracy a little under separator_swap.
-2. **Thus the effect in the forced-decoding test comes mostly from the output boundaries.**
-   That test forced the input and the output boundaries together. Because the input boundaries
-   alone change almost nothing, the decoder's own patch choices during generation are the most
-   probable cause. (The two measurements are different: count errors under forced decoding and
-   strict EM in free generation. A forced-decoding test with output-only forcing can confirm this.)
+2. ~~Thus the effect in the forced-decoding test comes mostly from the output boundaries.~~
+   **Corrected by the split test below:** output-only forcing does not help the final model
+   either. The effect needs the parent's boundaries in the input and in the output together.
 3. **For Stage 1, the input boundaries are a large problem.** With the parent's input boundaries,
    Stage 1 gains 0.12 to 0.22 strict EM in every cell (clean 0.582 → 0.772). Stage 1's boundary
    predictor is a main cause of its weak copying. The Stage-2 training makes the final model
@@ -310,3 +308,75 @@ analysis as the first forced-decoding test.
 
 For Stage 1 (no formal prediction): input-only forcing also lowers count errors, because the input
 boundaries had a large effect on Stage 1 in free generation.
+
+## Input-only and output-only forcing: results
+
+Kaggle kernel `devyashb/bytebench-force-split-t1`, code build `build-3821efff6173`, 15 October
+2026, 25 minutes. Same data (identical SHA-256). The forcing check passed in all 4 runs. Command:
+`scripts/analyze_forcing.py --forced results/force_t1/results/runs results/force_split_t1/results/runs`.
+Full tables: `results/force_split_t1/results/runs/summary.md` (not in git).
+
+### Count errors, runs with different own patching (same runs in all conditions)
+
+| Model | Runs | own | input only | output only | both (`parent_runs`) |
+|---|---|---|---|---|---|
+| Final | 228 | 0.307 | 0.325 | 0.268 | **0.149** |
+| Stage 1 | 283 | 0.470 | **0.261** | 0.332 | **0.155** |
+
+Any miss at the run: final 0.434 / 0.399 / 0.434 / 0.202; Stage 1 0.922 / 0.360 / 0.816 / 0.251.
+On runs with the same own patching, no condition changes count errors by more than 0.02.
+
+### Predictions
+
+| # | Prediction | Final | Stage 1 |
+|---|---|---|---|
+| 7 | Output-only forcing lowers count errors | Decrease +0.039 [−0.031, +0.110]. **Not supported** | Decrease +0.138 [+0.083, +0.197]. **Supported** |
+| 8 | Input-only forcing leaves more count errors than output-only forcing | +0.057 [−0.013, +0.127]. **Not supported** | −0.071 [−0.147, +0.003]. **Not supported** |
+
+### What the results show
+
+1. **Final model: the parent's boundaries help only on both sides together.** Input-only and
+   output-only forcing do not lower the count errors; only both together do. The interaction
+   (both − input only − output only + own) is −0.136 [−0.217, −0.052] for count errors and −0.197
+   [−0.279, −0.121] for any miss.
+2. **Stage 1: the two parts add up.** The input boundaries have the larger effect (any miss
+   0.922 → 0.360), and the interaction is near 0 (+0.032 [−0.021, +0.089]). This agrees with the
+   free-generation result: the parent's input boundaries help Stage 1 much and the final model
+   not at all.
+3. **Correction.** In the free-generation section I wrote that the effect in the first
+   forced-decoding test comes mostly from the output boundaries. This test does not support
+   that: for the final model, output-only forcing does not help.
+
+### Exploratory: do the output patches match the input patches?
+
+Not part of the predictions. For each run, the output patches (the decoder's boundaries over the
+run and the next byte) either match the input patches of the same bytes or not. Count errors,
+final model, runs with different own patching:
+
+| Condition | Output matches input | Output does not match input |
+|---|---|---|
+| own | 0.219 (187 runs) | 0.707 (41 runs) |
+| input only | 0.130 (146 runs) | 0.671 (82 runs) |
+| output only | – | 0.268 (228 runs) |
+| both | 0.149 (228 runs) | – |
+
+- With its own boundaries, the final model's decoder usually repeats the input patching of the
+  run (187 of 228 runs, also where the input patching differs from the parent's tokens). When
+  it does, count errors are lower.
+- Caution: when the mismatch occurs by itself, an uncertain model state can cause both the
+  mismatch and the error. When the mismatch is forced (output only), the count errors are 0.268,
+  much lower than 0.707.
+
+### Interpretation after the split test
+
+For the final model, the best copy needs input and output patches that are the same *and*
+familiar to the global model (the parent's tokens). Patches that are the same but unfamiliar
+(`flip_runs`, own deviating patches) and familiar patches on one side only both give more errors.
+A possible explanation: the model copies the ID patch by patch, and the global model matches the
+output patches to the input patches. This explanation is not tested.
+
+For Stage 1, the input boundaries alone are the larger problem.
+
+For a fix at inference time, the output boundaries would also have to follow the parent's tokens.
+This is not possible in general, because a token boundary can depend on bytes that do not exist
+yet.

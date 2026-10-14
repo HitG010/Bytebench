@@ -93,7 +93,7 @@ Source: Minixhofer et al., "Retrofitting language models to operate over bytes",
 - [x] Analyse the repeat weakness (`docs/repeat_mechanism.md`). Count errors occur where Bolmo's patches do not follow the parent's tokens (+0.195 within character type and run length).
 - [x] Intervention test: force the parent's token boundaries on Bolmo and measure the count errors again (`docs/repeat_mechanism.md`). Partly causal: the parent's boundaries halve the final model's count errors on runs with different patching (0.307 → 0.149); one inverted boundary gives misses at 61% of good runs. Predictions 2–4 supported for the final model; prediction 1 not supported.
 - [x] Free generation with the parent's token boundaries in the prefill only (`docs/repeat_mechanism.md`). Final: no change in repeat EM (+0.013 [−0.011, +0.039]; prediction 5 not supported), clean unchanged (prediction 6 supported). Stage 1: +0.12 to +0.22 EM in every cell.
-- [ ] Optional: forced decoding with output-only and input-only forcing, to separate the two parts of the effect.
+- [x] Forced decoding with output-only and input-only forcing (`docs/repeat_mechanism.md`). Final: neither alone helps, only both together (interaction −0.136 [−0.217, −0.052]); predictions 7–8 not supported. Stage 1: the two parts add up; the input part is larger.
 
 **Exit:** DiD with confidence intervals for 3 or more perturbation types.
 
