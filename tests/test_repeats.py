@@ -1,4 +1,16 @@
-from bytebench.repeats import Run, byte_runs, flags_patching, miscounts, patch_ids, run_outcome, run_patching
+import pytest
+
+from bytebench.repeats import (
+    Run,
+    byte_runs,
+    flags_patching,
+    forced_ends,
+    miscounts,
+    patch_ids,
+    run_outcome,
+    run_patching,
+    token_ends,
+)
 
 
 def byte_trace(text, hit=None, greedy=None, patch_end=None, after="\n"):
@@ -61,3 +73,45 @@ def test_patching():
     assert run_patching(units, [False, True, False, False, True, False], Run(1, 5, 48)) == (2, 3)
     assert run_patching([[0, 2], [2, 6]], [True, True], Run(1, 5, 48)) == (2, 3)
     assert flags_patching([False, True, False, False, True, False], Run(0, 4, 48), offset=1) == (2, 3)
+
+
+class FakeBPE:
+    """A byte-level BPE tokenizer that splits any text into the given byte pieces."""
+
+    def __init__(self, pieces):
+        self.pieces = pieces
+
+    def __call__(self, text, add_special_tokens=False):
+        return {"input_ids": list(range(len(self.pieces)))}
+
+    def convert_ids_to_tokens(self, ids):
+        from transformers.models.gpt2.tokenization_gpt2 import bytes_to_unicode
+
+        chars = bytes_to_unicode()
+        return ["".join(chars[b] for b in self.pieces[i]) for i in ids]
+
+
+def test_token_ends_inside_a_character():
+    # "₹5": the first token ends inside the 3-byte rupee sign.
+    assert token_ends(FakeBPE([b"\xe2\x82", b"\xb95"]), "₹5") == [False, True, False, True]
+    with pytest.raises(ValueError):
+        token_ends(FakeBPE([b"\xe2\x82"]), "₹5")
+
+
+def test_forced_ends():
+    prompt = "Text: A00B\nAnswer:"  # ID at bytes 6-9; 18 bytes
+    n = len(prompt) + len(" A00B")
+    parent = [i % 2 == 0 for i in range(n)]
+    args = (parent, 6, len(prompt), "A00B", "t1-00001")
+    assert forced_ends("own", *args) == [None] * n
+    assert forced_ends("parent", *args) == parent
+    runs = forced_ends("parent_runs", *args)
+    forced = [i for i, v in enumerate(runs) if v is not None]
+    assert forced == [6, 7, 8, 9, 19, 20, 21, 22]  # byte before "00", "00", byte after; input and output
+    assert all(runs[i] == parent[i] for i in forced)
+    flip = forced_ends("flip_runs", *args)
+    assert [i for i in range(n) if flip[i] != runs[i]] == [7, 20]  # the flag between the two zeros
+    assert flip[7] is (not parent[7])
+    # A run at the end of the gold: the output flags stop at the last byte.
+    end = forced_ends("parent_runs", parent[:-1], 6, len(prompt), "A00", "t1-00001")
+    assert [i for i, v in enumerate(end) if v is not None] == [6, 7, 8, 9, 19, 20, 21]

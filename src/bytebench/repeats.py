@@ -8,6 +8,7 @@ patch_end).
 from __future__ import annotations
 
 import itertools
+import random
 from dataclasses import dataclass
 
 RUN_OUTCOMES = ("ok", "short", "long", "other")
@@ -100,3 +101,60 @@ def flags_patching(patch_end: list[bool], run: Run, offset: int = 0) -> tuple[in
     """``run_patching`` for one flag per byte (e.g. a prefill boundary mask); ``offset`` shifts the run."""
     units = [[i, i + 1] for i in range(len(patch_end))]
     return run_patching(units, patch_end, Run(run.start + offset, run.end + offset, run.byte))
+
+
+def token_ends(tokenizer, text: str) -> list[bool]:
+    """One flag per UTF-8 byte of ``text``: True if a token of a byte-level BPE tokenizer ends there.
+
+    Exact also when a token ends inside a multi-byte character (offset mappings are not).
+    """
+    from transformers.models.gpt2.tokenization_gpt2 import bytes_to_unicode
+
+    byte_chars = set(bytes_to_unicode().values())
+    ends: list[bool] = []
+    for token in tokenizer.convert_ids_to_tokens(tokenizer(text, add_special_tokens=False)["input_ids"]):
+        if not token or not set(token) <= byte_chars:
+            raise ValueError(f"not a byte-level BPE token: {token!r}")
+        ends += [False] * (len(token) - 1) + [True]  # one character per byte
+    if len(ends) != len(text.encode("utf-8")):
+        raise ValueError(f"{len(ends)} token bytes for {len(text.encode('utf-8'))} text bytes")
+    return ends
+
+
+BOUNDARY_CONDITIONS = ("own", "parent", "parent_runs", "flip_runs")
+
+
+def forced_ends(condition: str, parent: list[bool], span_start: int, prompt_bytes: int, gold: str, key: str) -> list[bool | None]:
+    """Patch ends to force on a byte model: one flag per byte of prompt + continuation (None: the model chooses).
+
+    ``parent`` holds the parent's token ends over the same bytes. The ID starts at byte
+    ``span_start`` of the prompt, and the continuation is " " + ``gold``.
+
+    - own: force nothing.
+    - parent: the parent's token ends everywhere.
+    - parent_runs: the parent's token ends at the flags that divide each run of 2 or more bytes of
+      the ID (the byte before the run, the run and the byte after it), in the input and in the
+      output. The model chooses all other boundaries.
+    - flip_runs: as parent_runs, but one flag between two bytes of each run is inverted, at the same
+      place in the input and in the output (random place, fixed per item).
+    """
+    if condition not in BOUNDARY_CONDITIONS:
+        raise ValueError(f"unknown condition {condition!r}")
+    if condition == "parent":
+        return list(parent)
+    ends: list[bool | None] = [None] * len(parent)
+    if condition == "own":
+        return ends
+    runs = byte_runs(gold, min_len=2)
+    bases = (span_start, prompt_bytes + 1)  # gold byte 0 in the input and in the output
+    for run in runs:
+        for base in bases:
+            for i in range(base + run.start - 1, min(base + run.end + 1, len(parent))):
+                ends[i] = parent[i]
+    if condition == "flip_runs":
+        rng = random.Random(f"flip|{key}")
+        for run in runs:
+            p = rng.randrange(run.start, run.end - 1)  # the flag between bytes p and p + 1 of the run
+            for base in bases:
+                ends[base + p] = not parent[base + p]
+    return ends
