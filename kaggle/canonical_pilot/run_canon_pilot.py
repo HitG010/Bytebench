@@ -2,8 +2,9 @@
 
 Items t1-00000..t1-00099 (the pilot items), copy and canonical mode, configs/t1_canonical.yaml:
 the shots show the same noise as the test item. GPU type, kernels, float32 and decoding as in the
-T1 main run; no gold scoring.
-Ran with all 4 shots noisy (code build build-8491fa85e497); the config now sets noisy_shots: 2. GPU 0: final. GPU 1: Stage 1, then parent.
+T1 main run; no gold scoring. GPU 0: final. GPU 1: Stage 1, then parent.
+Ran with all 4 shots noisy (code build build-8491fa85e497). The config has changed since this run;
+the pilot-2 config is in git commit e1221fb (pilot 1 = that config without noisy_shots).
 
 Output: /kaggle/working/results/canonical_v2_pilot/t1_identifiers/*.jsonl and /kaggle/working/logs/*.log
 """
