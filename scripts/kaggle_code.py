@@ -60,7 +60,9 @@ def main() -> int:
     else:
         cmd = [KAGGLE, "datasets", "create", "-p", str(out), "-q"]  # private by default
     print("+", " ".join(cmd), flush=True)
-    if subprocess.run(cmd).returncode != 0:
+    r = subprocess.run(cmd, capture_output=True, text=True)
+    print(r.stdout + r.stderr, end="", flush=True)
+    if r.returncode != 0 or "error" in (r.stdout + r.stderr).lower():  # the CLI can print an error and exit 0
         return 1
     return _wait_for(dataset_id, marker, timeout_s=args.wait)
 

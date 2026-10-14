@@ -1,5 +1,5 @@
 {
-  "id": "hiteshfigureout/bytebench-force-runs-t1",
+  "id": "devyashb/bytebench-force-runs-t1",
   "title": "bytebench-force-runs-t1",
   "code_file": "run_force.py",
   "language": "python",
@@ -9,7 +9,7 @@
   "enable_tpu": false,
   "enable_internet": true,
   "keywords": ["gpu"],
-  "dataset_sources": ["hiteshfigureout/bytebench-code"],
+  "dataset_sources": ["devyashb/bytebench-code"],
   "kernel_sources": [],
   "competition_sources": [],
   "model_sources": [],
