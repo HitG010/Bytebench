@@ -71,7 +71,7 @@ Thus the repeat weakness is not a general weakness of byte input. It comes from 
 
 ## Limitations
 
-- **Association, not cause.** An unusual input can cause both the different patching and the count error. The prefill patching is fixed before the output, and the result holds within each character type and run length. But only an intervention can show the cause.
+- **Association, not cause.** An unusual input can cause both the different patching and the count error. The prefill patching is fixed before the output, and the result holds within each character type and run length. But only an intervention can show the cause. (The intervention test below shows that the cause is partly the patching.)
 - One model set (1B) and one task.
 - The strata with different patching are small for digits (13–17 runs per length).
 
@@ -110,3 +110,108 @@ own input patching (same as the parent's tokens, or different). Primary outcome:
    the patching of the rest of the prompt.
 
 If prediction 1 fails, the cause is in the input bytes, not in the patching.
+
+## Intervention test: results
+
+Kaggle kernel `devyashb/bytebench-force-runs-t1` (a second Kaggle account, one run), code build
+`build-b22c2f22156a`, 14 October 2026, 36 minutes. Same data (identical SHA-256), GPU type, kernels
+and float32 as the main run. Command: `scripts/analyze_forcing.py`. Full tables:
+`results/force_t1/results/runs/summary.md` (not in git).
+
+Checks: the forcing check passed in all 6 runs. The forced input patching of each run is the
+same as the parent's tokens in 1,709 of 1,709 runs (`parent_runs`, `parent`) and in 0 runs
+(`flip_runs`).
+
+### Count errors and misses on the same runs
+
+| Model | Own patching | Runs | own | parent_runs | flip_runs | parent |
+|---|---|---|---|---|---|---|
+| Final | same | 1,481 | 0.017 | 0.013 | 0.142 | 0.014 |
+| Final | different | 228 | 0.307 | **0.149** | 0.259 | 0.171 |
+| Stage 1 | same | 1,426 | 0.086 | 0.065 | 0.182 | 0.061 |
+| Stage 1 | different | 283 | 0.470 | **0.155** | 0.364 | 0.145 |
+
+Any miss at the run (count errors and other misses):
+
+| Model | Own patching | own | parent_runs | flip_runs | parent |
+|---|---|---|---|---|---|
+| Final | same | 0.030 | 0.021 | 0.610 | 0.016 |
+| Final | different | 0.434 | 0.202 | 0.377 | 0.211 |
+| Stage 1 | same | 0.175 | 0.119 | 0.719 | 0.086 |
+| Stage 1 | different | 0.922 | 0.251 | 0.813 | 0.187 |
+
+### Predictions
+
+| # | Prediction | Final | Stage 1 |
+|---|---|---|---|
+| 1 | `parent_runs` lowers count errors on runs with different own patching, and the stratified difference falls to less than half | Decrease +0.158 [+0.080, +0.237]; difference +0.195 → +0.161 [+0.099, +0.227]. **Not supported** (the second part fails) | Decrease +0.314 [+0.244, +0.389]; difference +0.223 → +0.098 [+0.045, +0.159]. **Supported** |
+| 2 | `parent_runs` changes count errors by less than 0.02 on runs with the same own patching | −0.004. **Supported** | −0.022 [−0.032, −0.013]. **Not supported** (narrowly) |
+| 3 | `flip_runs` gives more count errors than `parent_runs` on runs with the same own patching | +0.129 [+0.110, +0.149]. **Supported** | +0.118 [+0.094, +0.142]. **Supported** |
+| 4 | `parent` is similar to `parent_runs` (both paired CIs include 0) | +0.022 [−0.005, +0.050] / +0.001 [+0.000, +0.003]. **Supported** | −0.011 [−0.038, +0.018] / −0.004 [−0.009, +0.002]. **Supported** |
+
+Prediction 2 fails for Stage 1 because Stage 1's output patches also differ from the parent's
+tokens at some runs whose input patching is the same; the forcing corrects these too.
+
+### What the results show
+
+1. **The patch boundaries are a cause of the errors.** The input stays the same; only the
+   boundaries change.
+   - With the parent's boundaries at the run, the final model's count errors on runs with
+     different own patching go down by half (0.307 → 0.149), and its misses also (0.434 → 0.202).
+     Stage 1: count errors 0.470 → 0.155, misses 0.922 → 0.251.
+   - One inverted boundary inside a run that Bolmo copies well increases count errors from 0.013
+     to 0.142, and misses from 2% to 61% of the runs. Thus Bolmo is very sensitive to one
+     boundary inside a run. Most of these misses are not count errors: an unfamiliar boundary
+     disturbs the copy in many ways.
+2. **For the final model, the boundaries are not the full cause.** With the parent's
+   boundaries, the runs with different own patching still have more errors than the other runs
+   (0.149 against 0.013; stratified +0.161 [+0.099, +0.227]; any miss +0.389 → +0.236
+   [+0.159, +0.312]). These runs are more difficult also for other reasons. For Stage 1, most of
+   the difference goes away (any miss +0.669 → +0.120 [+0.055, +0.194]).
+3. **Character types** (final model, runs with different own patching, own → `parent_runs`):
+   letters 0.261 → 0.118 (161 runs), spaces 1.000 → 0.000 (15 runs), symbols 0.500 → 0.000
+   (8 runs). Digits 0.205 → 0.341 (44 runs), but the misses at digit runs go down (32 → 23 runs).
+   In long order IDs, the final model stops making boundaries near the end of the ID (for
+   example `OD|592|597|052|222|033|44444333`). With its own patches it often fails before the run
+   (an "other" miss). With the parent's boundaries it gets to the run and then makes it short.
+   Digit runs have a large weight in the stratified difference, so this is why prediction 1 fails
+   for the final model.
+4. **Boundaries elsewhere in the prompt are not important for the runs** (prediction 4), **but
+   they are important for whole items.** Teacher-forced exact match (the greedy byte is the gold
+   byte at each step; an upper limit for exact match in free generation):
+
+   | Model | Cell | Items | own | parent_runs | parent | Parent model |
+   |---|---|---|---|---|---|---|
+   | Final | repeat | 613 | 0.760 | 0.838 | 0.865 | 0.918 |
+   | Final | clean, with a run | 413 | 0.947 | 0.954 | 0.969 | 0.973 |
+   | Stage 1 | repeat | 613 | 0.268 | 0.432 | 0.579 | 0.918 |
+   | Stage 1 | clean, with a run | 413 | 0.615 | 0.678 | 0.811 | 0.973 |
+
+   With the parent's boundaries everywhere, the final model closes two thirds of its gap to the
+   parent model in the repeat cell (0.760 → 0.865; parent 0.918). The two cells have different
+   items, so these numbers are not a DiD.
+
+### Interpretation after the test
+
+The intervention changes the conclusion from "association" to "partly causal". Bolmo's global
+model copies runs well when it gets the patches that its parent's tokenizer would make. When
+the boundary predictor makes other patches, Bolmo makes more errors on the same input, and an
+inverted boundary makes errors where there were none. Thus the repeat weakness of the final
+model comes in large part from its boundary predictor. But a part of the effect stays when the
+boundaries are correct, so the final model has a second weakness on these runs. The end of long
+digit IDs, where the final model stops making boundaries, is one example.
+
+### Limitations of the test
+
+- Teacher-forced decoding, not free generation. In free generation, the output boundaries
+  cannot be taken from the parent's tokenizer in advance, because a token boundary can depend on
+  the bytes after it. The input (prefill) boundaries can be forced in free generation.
+- `flip_runs` inverts one random boundary per run. Other changes can give other effects.
+- One model set (1B), one task, one run.
+- The predictions were written before the run, but this analysis is not part of the
+  preregistration.
+
+### Possible next test
+
+Free generation with the parent's token boundaries in the prefill only (a possible fix at
+inference time), measured with strict EM on the repeat cell and the clean items.
