@@ -109,6 +109,11 @@ def test_forced_ends():
     forced = [i for i, v in enumerate(runs) if v is not None]
     assert forced == [6, 7, 8, 9, 19, 20, 21, 22]  # byte before "00", "00", byte after; input and output
     assert all(runs[i] == parent[i] for i in forced)
+    inp = forced_ends("parent_runs_in", *args)
+    out = forced_ends("parent_runs_out", *args)
+    assert [i for i, v in enumerate(inp) if v is not None] == [6, 7, 8, 9]
+    assert [i for i, v in enumerate(out) if v is not None] == [19, 20, 21, 22]
+    assert all(runs[i] == (inp[i] if inp[i] is not None else out[i]) for i in forced)
     flip = forced_ends("flip_runs", *args)
     assert [i for i in range(n) if flip[i] != runs[i]] == [7, 20]  # the flag between the two zeros
     assert flip[7] is (not parent[7])

@@ -121,7 +121,7 @@ def token_ends(tokenizer, text: str) -> list[bool]:
     return ends
 
 
-BOUNDARY_CONDITIONS = ("own", "parent", "parent_runs", "flip_runs")
+BOUNDARY_CONDITIONS = ("own", "parent", "parent_runs", "parent_runs_in", "parent_runs_out", "flip_runs")
 
 
 def forced_ends(condition: str, parent: list[bool], span_start: int, prompt_bytes: int, gold: str, key: str) -> list[bool | None]:
@@ -135,6 +135,8 @@ def forced_ends(condition: str, parent: list[bool], span_start: int, prompt_byte
     - parent_runs: the parent's token ends at the flags that divide each run of 2 or more bytes of
       the ID (the byte before the run, the run and the byte after it), in the input and in the
       output. The model chooses all other boundaries.
+    - parent_runs_in, parent_runs_out: as parent_runs, but only in the input (prompt) or only in
+      the output (continuation).
     - flip_runs: as parent_runs, but one flag between two bytes of each run is inverted, at the same
       place in the input and in the output (random place, fixed per item).
     """
@@ -147,6 +149,10 @@ def forced_ends(condition: str, parent: list[bool], span_start: int, prompt_byte
         return ends
     runs = byte_runs(gold, min_len=2)
     bases = (span_start, prompt_bytes + 1)  # gold byte 0 in the input and in the output
+    if condition == "parent_runs_in":
+        bases = bases[:1]
+    elif condition == "parent_runs_out":
+        bases = bases[1:]
     for run in runs:
         for base in bases:
             for i in range(base + run.start - 1, min(base + run.end + 1, len(parent))):
