@@ -116,8 +116,8 @@ Source: Minixhofer et al., "Retrofitting language models to operate over bytes",
 - [ ] Before that, change the canonical mode: use shots with noisy text and clean answers (the 1B main run with clean shots was at the floor). Write a new preregistration for it.
   - [x] Design: matched shots (each prompt's shots show the same noise as the test item; clean answers in canonical mode, answers as written in copy mode). Each clean item runs once per noise type with the same shots as its noisy draw. Config: `configs/t1_canonical.yaml` (draft).
   - [x] Pilot 1 on t1-00000..t1-00099 (all 4 shots noisy): the noisy shots change the clean baseline; antspeak, drop and repeat are at the floor (`docs/pilot_canonical.md`).
-  - [ ] Pilot 2 on the same items: 2 noisy + 2 clean shots.
-  - [ ] Preregistration (`docs/preregistration_canonical.md`), then the main run on new items t1-01000..t1-01299.
+  - [x] Pilot 2 on the same items: 2 noisy + 2 clean shots fix the clean baseline. Pooled RQ2 contrast (conditional retention) −0.027 [−0.117, +0.059].
+  - [ ] Preregistration (`docs/preregistration_canonical.md`, draft), then the main run on 900 new items t1-01000..t1-01899.
 - [ ] Do a human check of 150 items. If possible, use two annotators and report agreement.
 
 **Exit:** Full results for two model sets.
