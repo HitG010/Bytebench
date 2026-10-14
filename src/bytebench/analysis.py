@@ -25,8 +25,14 @@ def load(task_dir: Path) -> list[dict]:
     return rows
 
 
+def group(r: dict) -> str:
+    """Mode of a record, with the shot block for matched shots (e.g. ``canonical/repeat@0.1``)."""
+    shots = r.get("shots", "clean")
+    return r["mode"] if shots == "clean" else f"{r['mode']}/{shots}"
+
+
 def cell(r: dict) -> tuple:
-    return (r["perturbation"], r["rate"], r["target"], r["mode"])
+    return (r["perturbation"], r["rate"], r["target"], group(r))
 
 
 def summary(rows: list[dict]) -> list[dict]:
@@ -100,9 +106,9 @@ def comparisons(rows: list[dict], metric: str) -> list[dict]:
     for r in rows:
         models[(r["triplet"], r["role"])] = r["model"]
         if r["perturbation"] == "clean":
-            clean[(r["model"], r["mode"])][r["id"]] = r[metric]
+            clean[(r["model"], group(r))][r["id"]] = r[metric]
         else:
-            outcome[(r["model"], r["mode"])][(r["id"],) + cell(r)[:3] + (r["seed"],)] = r[metric]
+            outcome[(r["model"], group(r))][(r["id"],) + cell(r)[:3] + (r["seed"],)] = r[metric]
 
     out = []
     cells = sorted({k[1:4] + (mode,) for (_, mode), d in outcome.items() for k in d})

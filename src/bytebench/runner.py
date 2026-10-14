@@ -10,7 +10,8 @@ from pathlib import Path
 from typing import Iterable, Sequence
 
 from .metrics import clean_prediction, score
-from .prompts import build_prompt, select_shots
+from .perturb import PerturbSpec
+from .prompts import build_prompt, select_matched_shots, select_shots, shots_label
 from .repeats import token_ends
 from .schema import Example, read_jsonl, write_jsonl
 
@@ -51,7 +52,29 @@ def check_prefill_forcing(lm, prompt: str, max_new_bytes: int, stop: str = "\n")
 def _done_keys(path: Path) -> set[str]:
     if not path.exists():
         return set()
-    return {f"{r['key']}|{r['mode']}" for r in read_jsonl(path)}
+    return {f"{r['key']}|{r['mode']}|{r.get('shots', 'clean')}" for r in read_jsonl(path)}
+
+
+def _jobs(examples: Sequence[Example], modes: Sequence[str], shots: str) -> list[tuple]:
+    """(example, mode, noise spec of the shots or None) for each prompt to run.
+
+    Matched shots: each noisy draw gets shots with its own noise, and each clean item runs once per
+    noise type that has a draw of this item, with the same shots as that draw.
+    """
+    if shots == "clean":
+        return [(ex, m, None) for ex in examples for m in modes]
+    if shots != "matched":
+        raise ValueError(f"shots must be clean or matched, got {shots!r}")
+    spec = lambda ex: PerturbSpec(ex.perturbation, ex.rate, ex.target)  # noqa: E731
+    blocks: dict[str, set] = {}
+    for ex in examples:
+        if ex.perturbation != "clean":
+            blocks.setdefault(ex.id, set()).add(spec(ex))
+    jobs = []
+    for ex in examples:
+        specs = [spec(ex)] if ex.perturbation != "clean" else sorted(blocks.get(ex.id, ()), key=lambda s: (s.name, s.rate))
+        jobs += [(ex, m, sp) for sp in specs for m in modes]
+    return jobs
 
 
 def run_model(
@@ -69,18 +92,25 @@ def run_model(
     score_gold: bool = False,
     log_every: int = 100,
     prefill_tokenizer=None,
+    shots: str = "clean",
 ) -> int:
-    """``prefill_tokenizer``: if given, byte models use its token ends as prefill boundaries (batch size 1)."""
+    """``prefill_tokenizer``: if given, byte models use its token ends as prefill boundaries (batch size 1).
+    ``shots``: clean (the same clean shots for every draw) or matched (``_jobs``)."""
     out_path = Path(out_path)
     done = _done_keys(out_path)
-    jobs = [(ex, m) for ex in examples for m in modes if f"{ex.key}|{m}" not in done]
+    label = lambda sp: "clean" if sp is None else shots_label(sp)  # noqa: E731
+    jobs = [j for j in _jobs(list(examples), modes, shots) if f"{j[0].key}|{j[1]}|{label(j[2])}" not in done]
     print(f"[{lm.spec.name}] {len(jobs)} jobs to run, {len(done)} already done -> {out_path}", file=sys.stderr)
 
     n_written = 0
     for start in range(0, len(jobs), batch_size):
         batch = jobs[start : start + batch_size]
-        prompts = [build_prompt(ex, select_shots(shot_pool, ex, n_shots, shot_seed), m) for ex, m in batch]
-        budgets = [byte_budget(ex.gold(m), budget_factor, budget_extra) for ex, m in batch]
+        prompts = [
+            build_prompt(ex, select_shots(shot_pool, ex, n_shots, shot_seed) if sp is None
+                         else select_matched_shots(shot_pool, ex, n_shots, shot_seed, sp), m)
+            for ex, m, sp in batch
+        ]
+        budgets = [byte_budget(ex.gold(m), budget_factor, budget_extra) for ex, m, _ in batch]
         forced = {}
         if prefill_tokenizer is not None:
             if len(batch) != 1:
@@ -92,7 +122,7 @@ def run_model(
             out = lm.generate(prompts, max_new_bytes=max(budgets), stop=stop)
 
         records = []
-        for (ex, mode), prompt, raw, budget in zip(batch, prompts, out.texts, budgets):
+        for (ex, mode, sp), prompt, raw, budget in zip(batch, prompts, out.texts, budgets):
             pred = clean_prediction(raw, stop=stop, max_bytes=budget)
             gold = ex.gold(mode)
             # The shots show "Answer: <gold>", so the gold continuation starts with a space.
@@ -114,6 +144,7 @@ def run_model(
                 "seed": ex.seed,
                 "changed": ex.meta.get("changed", False),
                 "mode": mode,
+                "shots": label(sp),
                 "gold": gold,
                 "canonical": ex.canonical,
                 "pred": pred,

@@ -1,4 +1,8 @@
-"""Few-shot prompts. Every model gets the same clean shots, the same text and the same delimiter."""
+"""Few-shot prompts. Every model gets the same shots, the same text and the same delimiter.
+
+Shots are clean (``select_shots``) or show the same noise as the test item, with the clean answer in
+canonical mode (``select_matched_shots``).
+"""
 
 from __future__ import annotations
 
@@ -21,6 +25,34 @@ def select_shots(pool: Sequence[Example], ex: Example, k: int, seed: int) -> lis
         raise ValueError(f"only {len(candidates)} shots available for slot {ex.slot!r}, need {k}")
     rng = random.Random(f"shots|{ex.id}|{seed}")
     return rng.sample(candidates, k)
+
+
+def shots_label(spec) -> str:
+    """Name of a matched-shot block, e.g. ``repeat@0.1`` (``spec``: a PerturbSpec)."""
+    return f"{spec.name}@{spec.rate}"
+
+
+def select_matched_shots(pool: Sequence[Example], ex: Example, k: int, seed: int, spec) -> list[Example]:
+    """Pick ``k`` shots with the same slot as ``ex`` (never ``ex`` itself) that show the noise ``spec``.
+
+    Each shot is the perturbed draw (seed 0) of a clean pool item; draws that the noise does not
+    change or that fail the validity filter are skipped. The shots are fixed per (item, seed, noise),
+    so the clean and the noisy version of an item get the same shots. In copy mode a shot's answer
+    is its noisy span, in canonical mode its clean form.
+    """
+    from .perturb import check_valid, perturb_example
+
+    candidates = [s for s in pool if s.slot == ex.slot and s.id != ex.id]
+    rng = random.Random(f"shots|{ex.id}|{seed}|{spec.name}|{spec.rate}|{spec.target}")
+    rng.shuffle(candidates)
+    shots = []
+    for s in candidates:
+        noisy = perturb_example(s, spec, 0)
+        if noisy.meta["changed"] and check_valid(noisy)[0]:
+            shots.append(noisy)
+            if len(shots) == k:
+                return shots
+    raise ValueError(f"only {len(shots)} shots with {spec.name} for slot {ex.slot!r}, need {k}")
 
 
 def build_prompt(ex: Example, shots: Sequence[Example], mode: str) -> str:
