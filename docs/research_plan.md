@@ -91,7 +91,7 @@ Source: Minixhofer et al., "Retrofitting language models to operate over bytes",
 - [x] Write the predictions and the primary contrasts in `docs/preregistration.md`. Frozen on 13 October 2026 (git tag `prereg-t1`).
 - [x] Do the preregistered T1 main run (900 new items, Kaggle 2 × T4). Results: `docs/main_t1.md`. H1a 3 of 5, H1b, H2 and H3 supported. Canonical mode is at the floor and cannot answer RQ2 with clean shots.
 - [x] Analyse the repeat weakness (`docs/repeat_mechanism.md`). Count errors occur where Bolmo's patches do not follow the parent's tokens (+0.195 within character type and run length).
-- [ ] Optional: intervention test. Force the parent's token boundaries on Bolmo and measure the count errors again.
+- [ ] Intervention test: force the parent's token boundaries on Bolmo and measure the count errors again. Plan and predictions: `docs/repeat_mechanism.md`.
 
 **Exit:** DiD with confidence intervals for 3 or more perturbation types.
 

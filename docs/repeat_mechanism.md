@@ -75,11 +75,38 @@ Thus the repeat weakness is not a general weakness of byte input. It comes from 
 - One model set (1B) and one task.
 - The strata with different patching are small for digits (13–17 runs per length).
 
-## Possible next test (intervention)
+## Intervention test: plan and predictions
 
-Force Bolmo to use the parent's token boundaries for the ID, in prefill and in decoding, and measure the count errors again:
+Written on 14 October 2026, before the run.
 
-- If the errors go down to the "same patching" rate, the patching is the cause.
-- If they do not, the cause is in the input itself.
+**Method.** Force Bolmo's patch boundaries and trace the same 1,026 items again (final and Stage 1).
+The input and the prompt stay the same; only the boundaries change. Prompt bytes are forced in
+the prefill boundary mask, and output bytes in the decoder's boundary choice
+(`scripts/trace_runs.py --boundaries`, `bytebench.repeats.forced_ends`):
 
-The model code supports a given boundary mask (`true_boundary_mask`), and the forced decoder already controls the boundary choice at each byte.
+| Condition | Forced boundaries |
+|---|---|
+| `parent_runs` | The parent's token ends at each run of 2 or more bytes of the ID (the byte before the run, the run, the byte after it), in the input and in the output. The model chooses all other boundaries. |
+| `flip_runs` | As `parent_runs`, but one boundary between two bytes of each run is inverted, at the same place in the input and the output (random place, fixed per item). |
+| `parent` | The parent's token ends at all bytes. |
+
+Check: before each model, forcing the model's own choices on 20 items must give the same trace,
+and forcing one-byte prefill patches must change it.
+
+**Analysis.** Runs of 2 or more bytes, not at the end of the ID (as in result 4), grouped by their
+own input patching (same as the parent's tokens, or different). Primary outcome: count errors
+(short + long). Secondary: any miss at the run. Paired comparisons by run, 95% item bootstrap CI
+(2,000 resamples); stratified differences as in result 4.
+
+**Predictions** (final model; the same direction for Stage 1):
+
+1. `parent_runs`, runs with different own patching: count errors go down from 0.307. The paired
+   decrease has a CI above 0, and the stratified difference (different − same) falls to less than
+   half of +0.195.
+2. `parent_runs`, runs with the same own patching: count errors change by less than 0.02.
+3. `flip_runs` against `parent_runs`, runs with the same own patching: one inverted boundary gives
+   more count errors (CI above 0).
+4. `parent` gives results similar to `parent_runs`: the patching of the run itself matters, not
+   the patching of the rest of the prompt.
+
+If prediction 1 fails, the cause is in the input bytes, not in the patching.
