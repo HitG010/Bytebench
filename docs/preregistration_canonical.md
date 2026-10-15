@@ -100,4 +100,4 @@ reported as such.
 
 ## 10. Deviations
 
-None yet.
+None. The main run (15 October 2026) followed the plan; results in `docs/main_canonical.md`.

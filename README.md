@@ -165,15 +165,17 @@ Note: The full T1 set has 36,256 perturbed items. Each item runs in two modes on
 - Pilot (100 items): `docs/pilot_t1.md`.
 - T1 main run (900 new items, preregistered): `docs/main_t1.md`. Bolmo-1B loses less exact-copy accuracy than OLMo-2 1B under 5 of 10 noise types (for example antspeak DiD +0.12), also on the items that both models answer correctly when clean. It loses more when characters are repeated (DiD −0.12). Stage 1 (byte interface only) is less robust than the parent; the Stage-2 training gives the robustness.
 - Repeat mechanism: `docs/repeat_mechanism.md`. Bolmo miscounts repeated characters mostly where its patches do not follow the parent's tokens (common for letters, rare for digits). An intervention test shows that this is partly causal: with the parent's token boundaries forced, these count errors go down by half; one inverted boundary inside a run causes many errors. For the final model, the parent's boundaries help only in the input and the output together (not in one of them only), so there is no simple fix at inference time. For Stage 1, the parent's input boundaries alone raise strict EM by 0.12 to 0.22 in every cell.
+- Canonical mode v2 (RQ2, 900 new items, preregistered): `docs/main_canonical.md`. When the gold is the clean form of a noisy ID, Bolmo-1B's advantage over OLMo-2 1B is reversed: it keeps 0.018 more of its clean accuracy than the parent in copy mode and 0.024 less in canonical mode (contrast −0.045 [−0.068, −0.022], p = 0.0002; P2 supported). The error analysis (not confirmatory) points to faithful copying: Bolmo-1B gives the noisy ID as written more often (35% against 29% of noisy draws), mostly for Cyrillic look-alike characters and changed separators.
 - To repeat the confirmatory tests on the main-run results:
 
   ```bash
   python scripts/confirmatory.py --results results/main_t1/results/main
+  python scripts/confirmatory_canonical.py --results results/canonical_v2_main
   ```
 
 ## Next tasks
 
 - [ ] Add a loader for MASSIVE hi-IN (T2, Devanagari slot extraction).
-- [ ] Change the canonical mode to use noisy shots with clean answers, and preregister it.
+- [x] Change the canonical mode to use noisy shots with clean answers, and preregister it (`docs/main_canonical.md`).
 - [ ] Add a loader for Hinglish-TOP (T3). Build a variant lexicon from Dakshina with `VariantLexicon.from_dakshina`.
 - [ ] Do the latency runs on an A100 or L4 GPU.
