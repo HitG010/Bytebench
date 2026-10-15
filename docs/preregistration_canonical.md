@@ -1,9 +1,8 @@
 # Preregistration: T1 canonical mode v2 (RQ2)
 
-**Status: DRAFT, not frozen.** After the student approves it, freeze it with a git tag
-(`prereg-canonical`) together with `configs/t1_canonical.yaml` and
-`scripts/confirmatory_canonical.py`. After that, do not change the predictions, the primary tests
-or the configuration. Record any deviation in section 9.
+**Status: FROZEN on 15 October 2026** (approved by the student; git tag `prereg-canonical`,
+together with `configs/t1_canonical.yaml` and `scripts/confirmatory_canonical.py`). Do not change
+the predictions, the primary tests or the configuration. Record any deviation in section 10.
 
 Based on two pilots (`docs/pilot_canonical.md`). The main run uses new items only.
 

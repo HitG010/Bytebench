@@ -1,4 +1,4 @@
-# T1 canonical mode v2 (RQ2), main run. DRAFT: freeze it together with docs/preregistration_canonical.md.
+# T1 canonical mode v2 (RQ2), main run. Frozen with docs/preregistration_canonical.md (tag prereg-canonical).
 # Matched shots: 4 items that the test item's noise changes, 2 shown with the noise and 2 clean, in
 # a random order fixed per item; in canonical mode the answers are the clean IDs, in copy mode the
 # IDs as shown. Each clean item runs once per noise type, with the same shots as its noisy draw.
