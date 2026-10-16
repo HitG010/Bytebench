@@ -1,0 +1,42 @@
+# T2 main run. DRAFT: freeze it together with docs/preregistration_t2.md.
+# Devanagari slot spans (MASSIVE hi-IN 1.1), Bolmo-1B set, copy mode, 4 clean shots. The span and the
+# shot answers are shown in square brackets (pilot 3, docs/pilot_t2.md). The clean items are the same
+# 1,000 items as in the pilots; the main run uses t2-00100..t2-00999 (--offset 100).
+# One primary rate per noise type, seed 0 (the nukta and vowel_split noise is deterministic at rate 1.0).
+
+seed: 13
+triplets: [bolmo1b]
+roles: [parent, stage1, final]
+
+data:
+  source: data/raw/massive/hi-IN.jsonl
+  source_sha256: 5ec38fdc3a424ba4ce85de7f8c2ac0a3a8838417f1df60a4a8cc5ea4fd1e700c
+  clean: data/processed/t2_clean.jsonl
+  perturbed: data/processed/t2_main_perturbed.jsonl
+  n_examples: 1000
+  min_slot: 100
+  oversample: [nukta_precompose, nukta_decompose, vowel_split]
+  mark: true
+  seeds: [0]
+
+perturbations:
+  - {name: nukta_precompose, rates: [1.0], target: answer}
+  - {name: nukta_decompose, rates: [1.0], target: answer}
+  - {name: vowel_split, rates: [1.0], target: answer}
+  - {name: joiner_insert, rates: [1.0], target: answer}      # pilot: 0.5 and 1.0; 1.0 changes more spans
+  - {name: zero_width, rates: [0.1], target: answer}
+  - {name: punct_insert, rates: [0.1], target: context}      # control: the span does not change
+
+prompt:
+  n_shots: 4
+  modes: [copy]
+  shots: clean
+
+decoding:
+  batch_size: 1
+  stop: "\n"
+  max_new_bytes_factor: 2.0
+  max_new_bytes_extra: 8
+  score_gold: true
+
+output_dir: results/t2_main
