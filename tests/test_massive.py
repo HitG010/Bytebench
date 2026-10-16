@@ -1,0 +1,60 @@
+import json
+import unicodedata
+
+import pytest
+
+from bytebench.data.massive_hi import load_massive_hi, parse_annotation
+
+NUKTA_DECOMPOSED = "ज़रूर"  # ज़रूर, base + NUKTA
+NUKTA_PRECOMPOSED = "ज़रूर"  # the same word, precomposed letter
+
+
+def _row(i, annot, partition="test"):
+    utt, _ = parse_annotation(annot)
+    return {"id": str(i), "partition": partition, "intent": "x", "annot_utt": annot, "utt": utt}
+
+
+@pytest.fixture
+def source(tmp_path):
+    rows = [_row(i, f"मुझे [date : सोमवार {i}] को [time : सुबह {i} बजे] जगाना") for i in range(30)]
+    rows += [_row(100 + i, f"[place_name : शहर{i}] में मौसम") for i in range(30)]
+    rows += [
+        _row(200, "[place_name : Delhi] में मौसम"),  # Latin span: not used
+        _row(201, "[date : कल] और कल"),  # span not unique in the text: not used
+        _row(202, f"[place_name : {NUKTA_DECOMPOSED}] जाना"),
+        _row(203, f"[place_name : {NUKTA_PRECOMPOSED}] जाना"),  # the same span after NFC
+        _row(204, "[color_type : लाल] रंग"),  # rare slot type
+    ]
+    path = tmp_path / "hi-IN.jsonl"
+    path.write_text("\n".join(json.dumps(r, ensure_ascii=False) for r in rows) + "\n", encoding="utf-8")
+    return path
+
+
+def test_parse_annotation():
+    text, slots = parse_annotation("मुझे [date : इस सप्ताह] सुबह [time : पांच बजे] जगा दो")
+    assert text == "मुझे इस सप्ताह सुबह पांच बजे जगा दो"
+    assert [(s, text[a:b]) for s, a, b in slots] == [("date", "इस सप्ताह"), ("time", "पांच बजे")]
+
+
+def test_items_follow_the_rules(source):
+    items = load_massive_hi(source, 50, min_slot=20)
+    assert [ex.id for ex in items] == [f"t2-{i:05d}" for i in range(50)]
+    assert all(ex.left + ex.span + ex.right == ex.context and ex.context.count(ex.span) == 1 for ex in items)
+    assert all(ex.span == ex.canonical and ex.task == "t2_devanagari" for ex in items)
+    assert len({ex.meta["massive_id"] for ex in items}) == 50  # one item per utterance
+    assert len({unicodedata.normalize("NFC", ex.span) for ex in items}) == 50
+    assert not any(ex.span in ("Delhi", "कल", "लाल") for ex in items)
+    assert {ex.slot for ex in items} <= {"date", "time", "place name"}
+    assert items == load_massive_hi(source, 50, min_slot=20)  # deterministic
+
+
+def test_oversampled_spans_are_all_taken(source):
+    items = load_massive_hi(source, 5, min_slot=20, oversample=["nukta_precompose", "nukta_decompose"])
+    rare = [ex for ex in items if ex.meta["oversampled"]]
+    assert len(rare) == 1 and rare[0].span in (NUKTA_DECOMPOSED, NUKTA_PRECOMPOSED)
+    assert rare[0].meta["nfc"] == (rare[0].span == NUKTA_DECOMPOSED)
+
+
+def test_too_few_items(source):
+    with pytest.raises(ValueError):
+        load_massive_hi(source, 500, min_slot=20)
