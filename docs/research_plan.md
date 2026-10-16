@@ -101,11 +101,11 @@ Source: Minixhofer et al., "Retrofitting language models to operate over bytes",
 
 ### Phase 2: T2, Devanagari
 
-- [ ] Write a loader for MASSIVE hi-IN. Change slot annotations into left + span + right items.
+- [x] Write a loader for MASSIVE hi-IN. Change slot annotations into left + span + right items (`src/bytebench/data/massive_hi.py`).
 - [ ] Optional: COMI-LINGUA NER for natural mixed-script text.
-- [ ] Use the Devanagari perturbations: `nukta_precompose`, `nukta_decompose`, `joiner_insert`, `vowel_split`, `nfd`, `zero_width`.
-- [ ] Record which perturbations are invisible to each tokenizer.
-- [ ] Run the 1B set.
+- [x] Use the Devanagari perturbations: `nukta_precompose`, `nukta_decompose`, `joiner_insert`, `vowel_split`, `zero_width` (`nfd` is not used: on MASSIVE spans it gives the same draws as `nukta_decompose`).
+- [x] Record which perturbations are invisible to each tokenizer (`results/t2_tokenizers.json`: none for the 1B set; both nukta types for the Bwen-8B set).
+- [ ] Run the 1B set. Three pilots done (`docs/pilot_t2.md`; the span and the answers are marked with brackets); main run after the preregistration (`docs/preregistration_t2.md`, draft).
 
 **Exit:** T2 results for the 1B set.
 
@@ -117,7 +117,7 @@ Source: Minixhofer et al., "Retrofitting language models to operate over bytes",
   - [x] Design: matched shots (each prompt's shots show the same noise as the test item; clean answers in canonical mode, answers as written in copy mode). Each clean item runs once per noise type with the same shots as its noisy draw. Config: `configs/t1_canonical.yaml` (draft).
   - [x] Pilot 1 on t1-00000..t1-00099 (all 4 shots noisy): the noisy shots change the clean baseline; antspeak, drop and repeat are at the floor (`docs/pilot_canonical.md`).
   - [x] Pilot 2 on the same items: 2 noisy + 2 clean shots fix the clean baseline. Pooled RQ2 contrast (conditional retention) −0.027 [−0.117, +0.059].
-  - [ ] Preregistration (`docs/preregistration_canonical.md`, draft), then the main run on 900 new items t1-01000..t1-01899.
+  - [x] Preregistration (`docs/preregistration_canonical.md`, tag `prereg-canonical`), then the main run on 900 new items t1-01000..t1-01899 (`docs/main_canonical.md`: P2 supported).
 - [ ] Do a human check of 150 items. If possible, use two annotators and report agreement.
 
 **Exit:** Full results for two model sets.
