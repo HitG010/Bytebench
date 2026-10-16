@@ -65,12 +65,18 @@ def select_matched_shots(pool: Sequence[Example], ex: Example, k: int, seed: int
     raise ValueError(f"only {len(shots)} shots with {spec.name} for slot {ex.slot!r}, need {k}")
 
 
+def answer_text(ex: Example, mode: str) -> str:
+    """The answer as a shot shows it: the gold, between the marks for marked items (``[span]``)."""
+    start, end = ex.meta.get("marks", ("", ""))
+    return start + ex.gold(mode) + end
+
+
 def build_prompt(ex: Example, shots: Sequence[Example], mode: str) -> str:
     marks = ex.meta.get("marks")
     if marks not in (None, ["[", "]"]):
         raise ValueError(f"unknown span marks: {marks!r}")
     lines = [(INSTRUCTIONS_MARKED if marks else INSTRUCTIONS)[mode].format(slot=ex.slot), ""]
     for s in shots:
-        lines += [f"Text: {s.context}", f"{ANSWER_PREFIX} {s.gold(mode)}", ""]
+        lines += [f"Text: {s.context}", f"{ANSWER_PREFIX} {answer_text(s, mode)}", ""]
     lines += [f"Text: {ex.context}", ANSWER_PREFIX]
     return "\n".join(lines)

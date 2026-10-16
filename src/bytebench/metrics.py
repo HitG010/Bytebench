@@ -22,6 +22,19 @@ def clean_prediction(raw: str, stop: str = "\n", max_bytes: int | None = None) -
     return text.strip()
 
 
+def strip_marks(pred: str, marks: tuple[str, str] | list[str] | None) -> str:
+    """Marked items (answers shown as ``[span]``): remove the opening mark and cut at the closing mark.
+
+    A missing mark is not an error: ``[span`` and ``span`` both give ``span``.
+    """
+    if not marks:
+        return pred
+    start, end = marks
+    if pred.startswith(start):
+        pred = pred[len(start) :]
+    return pred[: pred.index(end)] if end in pred else pred
+
+
 def normalize(text: str) -> str:
     """Lenient form: NFKC, drop invisible characters, casefold, collapse whitespace."""
     text = unicodedata.normalize("NFKC", text).translate(INVISIBLES).casefold()

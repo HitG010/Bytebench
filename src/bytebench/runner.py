@@ -9,9 +9,9 @@ import sys
 from pathlib import Path
 from typing import Iterable, Sequence
 
-from .metrics import clean_prediction, score
+from .metrics import clean_prediction, score, strip_marks
 from .perturb import PerturbSpec
-from .prompts import build_prompt, select_matched_shots, select_shots, shots_label
+from .prompts import answer_text, build_prompt, select_matched_shots, select_shots, shots_label
 from .repeats import token_ends
 from .schema import Example, read_jsonl, write_jsonl
 
@@ -125,10 +125,11 @@ def run_model(
 
         records = []
         for (ex, mode, sp), prompt, raw, budget in zip(batch, prompts, out.texts, budgets):
-            pred = clean_prediction(raw, stop=stop, max_bytes=budget)
+            pred = strip_marks(clean_prediction(raw, stop=stop, max_bytes=budget), ex.meta.get("marks"))
             gold = ex.gold(mode)
-            # The shots show "Answer: <gold>", so the gold continuation starts with a space.
-            gold_score = lm.score_gold(prompt, " " + gold) if score_gold else {}
+            # The shots show "Answer: <gold>" (marked items: "Answer: [gold]"), so the gold
+            # continuation starts with a space.
+            gold_score = lm.score_gold(prompt, " " + answer_text(ex, mode)) if score_gold else {}
             records.append({
                 "model": lm.spec.name,
                 "triplet": lm.spec.triplet,

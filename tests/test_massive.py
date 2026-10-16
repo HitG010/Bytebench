@@ -70,5 +70,31 @@ def test_marks_show_the_span_and_noise_does_not_move_them(source):
     assert noisy and all(f"[{ex.span}]" in ex.context and ex.span == ex.canonical for ex in noisy)
     prompt = build_prompt(items[0], items[1:5], "copy")
     assert prompt.startswith(f"Copy the {items[0].slot} in square brackets")
-    assert all(f"Answer: {s.span}\n" in prompt for s in items[1:5])  # answers without the marks
+    assert all(f"Answer: [{s.span}]\n" in prompt for s in items[1:5])  # answers between the marks
     assert [ex.span for ex in items] == [ex.span for ex in load_massive_hi(source, 50, min_slot=20)]
+
+
+def test_strip_marks():
+    from bytebench.metrics import strip_marks
+
+    assert strip_marks("[आगरा]", ["[", "]"]) == "आगरा"
+    assert strip_marks("[आगरा] में", ["[", "]"]) == "आगरा"
+    assert strip_marks("[आगरा", ["[", "]"]) == "आगरा"
+    assert strip_marks("आगरा", ["[", "]"]) == "आगरा"
+    assert strip_marks("[आगरा]", None) == "[आगरा]"
+
+
+def test_runner_scores_marked_answers_without_the_marks(source, tmp_path):
+    from test_core import PerfectCopier
+
+    from bytebench.runner import run_model
+    from bytebench.schema import read_jsonl
+
+    items = load_massive_hi(source, 50, min_slot=20, mark=True)
+    lm = PerfectCopier({ex.context: f"[{ex.span}]" for ex in items})
+    out = tmp_path / "marked.jsonl"
+    run_model(lm, items[:5], shot_pool=items, out_path=out, score_gold=True)
+    rows = list(read_jsonl(out))
+    assert all(r["pred"] == r["gold"] and r["em_strict"] == 1.0 for r in rows)
+    assert all(r["raw"].startswith(f" [{r['gold']}]") for r in rows)
+    assert all(r["gold_bytes"] == len(f" [{r['gold']}]".encode()) for r in rows)  # scored with the marks
