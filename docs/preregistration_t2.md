@@ -104,4 +104,7 @@ The same tests as for T1 (`docs/preregistration.md`), with `scripts/confirmatory
 
 ## 9. Deviations
 
-None yet.
+None in the design, the data or the tests (results: `docs/main_t2.md`).
+
+- The run took 3.45 hours (estimate in section 8: 2.5 hours).
+- Section 3.4 of `docs/main_t2.md` (precomposed nukta letters on the clean items, and the type of error) was not planned. It was added after the results were seen, and it is marked as exploratory.
