@@ -34,7 +34,10 @@ class Example:
 
     @property
     def context(self) -> str:
-        return self.left + self.span + self.right
+        """The text the model reads. With ``meta["marks"]`` (e.g. ``["[", "]"]``) the span is shown
+        between the two marks; the marks are not part of the answer, and noise does not change them."""
+        start, end = self.meta.get("marks", ("", ""))
+        return self.left + start + self.span + end + self.right
 
     @property
     def key(self) -> str:

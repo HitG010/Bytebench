@@ -35,7 +35,8 @@ def main() -> None:
         if digest != data["source_sha256"]:
             raise SystemExit(f"{data['source']}: SHA-256 {digest} is not {data['source_sha256']}")
         clean = load_massive_hi(data["source"], data["n_examples"], seed=cfg["seed"],
-                                min_slot=data.get("min_slot", 100), oversample=data.get("oversample", ()))
+                                min_slot=data.get("min_slot", 100), oversample=data.get("oversample", ()),
+                                mark=data.get("mark", False))
     else:
         clean = generate_identifiers(data["n_examples"], seed=cfg["seed"])
     save_examples(data["clean"], clean)

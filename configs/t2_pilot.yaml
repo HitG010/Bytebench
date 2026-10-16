@@ -1,5 +1,7 @@
 # T2 pilot: Devanagari slot spans (MASSIVE hi-IN 1.1) on the Bolmo-1B set, copy mode, clean shots.
 # Pilot items: t2-00000..t2-00099 (--limit 100). The main-run items come after them (--offset 100).
+# Pilot 1 (no marks, results/t2_pilot) was at the floor (clean strict EM 0.04-0.16): the models did not
+# find the span boundaries. Pilot 2 shows the span in square brackets (mark: true); same items.
 # Get the source first: python scripts/fetch_massive.py
 # nfd is not used: on these spans it changes exactly the spans that nukta_decompose@1.0 changes,
 # with the same result (in Devanagari, NFD only splits the precomposed nukta letters).
@@ -16,6 +18,7 @@ data:
   n_examples: 1000          # all oversampled spans + a random sample of the others, shuffled
   min_slot: 100             # slot types with at least 100 unique spans in the source
   oversample: [nukta_precompose, nukta_decompose, vowel_split]   # rare: take every span they change
+  mark: true                # show the span in square brackets (noise does not change the marks)
   seeds: [0]
 
 perturbations:
@@ -38,4 +41,4 @@ decoding:
   max_new_bytes_extra: 8
   score_gold: true
 
-output_dir: results/t2_pilot
+output_dir: results/t2_pilot2

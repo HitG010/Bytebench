@@ -10,6 +10,10 @@ Item rules:
 - the spans that one of the ``oversample`` noise types changes (rare features such as nukta letters)
   are all taken first; the other items are a random sample. The items are then shuffled.
 
+With ``mark=True`` the text shows the span in square brackets (``meta["marks"]``). The pilot
+without marks (docs/pilot_t2.md) was at the floor: 1B base models do not find where a Hindi slot
+span starts and ends, so the test measured span finding, not copying.
+
 The source keeps its own Unicode forms (some nukta letters precomposed, some decomposed), so the
 clean span is the answer exactly as written in the source.
 """
@@ -59,7 +63,7 @@ def _changes(span: str, names: Sequence[str]) -> bool:
 
 
 def load_massive_hi(path: str | Path, n: int, seed: int = 13, min_slot: int = 100,
-                    oversample: Sequence[str] = ()) -> list[Example]:
+                    oversample: Sequence[str] = (), mark: bool = False) -> list[Example]:
     """Return ``n`` clean T2 items (ids ``t2-00000``...) from a MASSIVE hi-IN jsonl file."""
     rows = [json.loads(line) for line in Path(path).read_text(encoding="utf-8").splitlines() if line.strip()]
     rng = random.Random(seed)
@@ -111,6 +115,7 @@ def load_massive_hi(path: str | Path, n: int, seed: int = 13, min_slot: int = 10
             canonical=span,
             meta={"lang": "hindi", "source": "massive-1.1", "massive_id": r["id"], "partition": r["partition"],
                   "intent": r["intent"], "massive_slot": slot, "nfc": span == unicodedata.normalize("NFC", span),
-                  "oversampled": bool(oversample) and _changes(span, oversample)},
+                  "oversampled": bool(oversample) and _changes(span, oversample),
+                  **({"marks": ["[", "]"]} if mark else {})},
         ))
     return out

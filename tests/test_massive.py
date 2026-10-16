@@ -58,3 +58,17 @@ def test_oversampled_spans_are_all_taken(source):
 def test_too_few_items(source):
     with pytest.raises(ValueError):
         load_massive_hi(source, 500, min_slot=20)
+
+
+def test_marks_show_the_span_and_noise_does_not_move_them(source):
+    from bytebench.perturb import PerturbSpec, perturb_dataset
+    from bytebench.prompts import build_prompt
+
+    items = load_massive_hi(source, 50, min_slot=20, mark=True)
+    assert all(f"[{ex.span}]" in ex.context and ex.context.count("[") == 1 for ex in items)
+    noisy, _ = perturb_dataset(items, [PerturbSpec("punct_insert", 0.5, "context")], [0, 1, 2])
+    assert noisy and all(f"[{ex.span}]" in ex.context and ex.span == ex.canonical for ex in noisy)
+    prompt = build_prompt(items[0], items[1:5], "copy")
+    assert prompt.startswith(f"Copy the {items[0].slot} in square brackets")
+    assert all(f"Answer: {s.span}\n" in prompt for s in items[1:5])  # answers without the marks
+    assert [ex.span for ex in items] == [ex.span for ex in load_massive_hi(source, 50, min_slot=20)]

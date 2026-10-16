@@ -15,6 +15,11 @@ INSTRUCTIONS = {
     "copy": "Copy the {slot} from the text exactly as it is written.",
     "canonical": "Write the {slot} from the text in its correct standard form.",
 }
+# Items whose span is marked in the text (``meta["marks"] == ["[", "]"]``, e.g. T2).
+INSTRUCTIONS_MARKED = {
+    "copy": "Copy the {slot} in square brackets exactly as it is written.",
+    "canonical": "Write the {slot} in square brackets in its correct standard form.",
+}
 ANSWER_PREFIX = "Answer:"
 
 
@@ -61,7 +66,10 @@ def select_matched_shots(pool: Sequence[Example], ex: Example, k: int, seed: int
 
 
 def build_prompt(ex: Example, shots: Sequence[Example], mode: str) -> str:
-    lines = [INSTRUCTIONS[mode].format(slot=ex.slot), ""]
+    marks = ex.meta.get("marks")
+    if marks not in (None, ["[", "]"]):
+        raise ValueError(f"unknown span marks: {marks!r}")
+    lines = [(INSTRUCTIONS_MARKED if marks else INSTRUCTIONS)[mode].format(slot=ex.slot), ""]
     for s in shots:
         lines += [f"Text: {s.context}", f"{ANSWER_PREFIX} {s.gold(mode)}", ""]
     lines += [f"Text: {ex.context}", ANSWER_PREFIX]
