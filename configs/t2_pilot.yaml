@@ -1,0 +1,41 @@
+# T2 pilot: Devanagari slot spans (MASSIVE hi-IN 1.1) on the Bolmo-1B set, copy mode, clean shots.
+# Pilot items: t2-00000..t2-00099 (--limit 100). The main-run items come after them (--offset 100).
+# Get the source first: python scripts/fetch_massive.py
+# nfd is not used: on these spans it changes exactly the spans that nukta_decompose@1.0 changes,
+# with the same result (in Devanagari, NFD only splits the precomposed nukta letters).
+
+seed: 13
+triplets: [bolmo1b]
+roles: [parent, stage1, final]
+
+data:
+  source: data/raw/massive/hi-IN.jsonl
+  source_sha256: 5ec38fdc3a424ba4ce85de7f8c2ac0a3a8838417f1df60a4a8cc5ea4fd1e700c
+  clean: data/processed/t2_clean.jsonl
+  perturbed: data/processed/t2_pilot_perturbed.jsonl
+  n_examples: 1000          # all oversampled spans + a random sample of the others, shuffled
+  min_slot: 100             # slot types with at least 100 unique spans in the source
+  oversample: [nukta_precompose, nukta_decompose, vowel_split]   # rare: take every span they change
+  seeds: [0]
+
+perturbations:
+  - {name: nukta_precompose, rates: [1.0], target: answer}   # deterministic at rate 1.0
+  - {name: nukta_decompose, rates: [1.0], target: answer}    # deterministic at rate 1.0
+  - {name: vowel_split, rates: [1.0], target: answer}        # deterministic at rate 1.0
+  - {name: joiner_insert, rates: [0.5, 1.0], target: answer}
+  - {name: zero_width, rates: [0.1], target: answer}         # the T1 rate
+  - {name: punct_insert, rates: [0.1], target: context}      # control: the span does not change
+
+prompt:
+  n_shots: 4
+  modes: [copy]
+  shots: clean
+
+decoding:
+  batch_size: 1
+  stop: "\n"
+  max_new_bytes_factor: 2.0
+  max_new_bytes_extra: 8
+  score_gold: true
+
+output_dir: results/t2_pilot
