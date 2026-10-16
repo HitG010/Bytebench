@@ -105,7 +105,7 @@ Source: Minixhofer et al., "Retrofitting language models to operate over bytes",
 - [ ] Optional: COMI-LINGUA NER for natural mixed-script text.
 - [x] Use the Devanagari perturbations: `nukta_precompose`, `nukta_decompose`, `joiner_insert`, `vowel_split`, `zero_width` (`nfd` is not used: on MASSIVE spans it gives the same draws as `nukta_decompose`).
 - [x] Record which perturbations are invisible to each tokenizer (`results/t2_tokenizers.json`: none for the 1B set; both nukta types for the Bwen-8B set).
-- [ ] Run the 1B set. Three pilots done (`docs/pilot_t2.md`; the span and the answers are marked with brackets); main run after the preregistration (`docs/preregistration_t2.md`, draft).
+- [ ] Run the 1B set. Three pilots done (`docs/pilot_t2.md`; the span and the answers are marked with brackets); main run after the preregistration (`docs/preregistration_t2.md`, tag `prereg-t2`).
 
 **Exit:** T2 results for the 1B set.
 

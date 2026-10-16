@@ -1,8 +1,8 @@
 # Preregistration: T2 Devanagari main run
 
-**Status: DRAFT, not frozen.** After the student approves it, freeze it with a git tag
-(`prereg-t2`) together with `configs/t2_main.yaml` and `scripts/confirmatory_t2.py`. After that, do
-not change the predictions, the primary tests or the configuration. Record any deviation in section 9.
+**Status: FROZEN on 16 October 2026** (approved by the student; git tag `prereg-t2`, together with
+`configs/t2_main.yaml` and `scripts/confirmatory_t2.py`). Do not change the predictions, the primary
+tests or the configuration. Record any deviation in section 9.
 
 Based on three pilots (`docs/pilot_t2.md`). The main run uses new items only.
 

@@ -1,4 +1,4 @@
-# T2 main run. DRAFT: freeze it together with docs/preregistration_t2.md.
+# T2 main run. Frozen with docs/preregistration_t2.md (tag prereg-t2).
 # Devanagari slot spans (MASSIVE hi-IN 1.1), Bolmo-1B set, copy mode, 4 clean shots. The span and the
 # shot answers are shown in square brackets (pilot 3, docs/pilot_t2.md). The clean items are the same
 # 1,000 items as in the pilots; the main run uses t2-00100..t2-00999 (--offset 100).
