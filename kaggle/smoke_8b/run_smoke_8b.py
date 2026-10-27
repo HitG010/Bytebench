@@ -1,8 +1,12 @@
 """Kaggle script kernel (GPU T4 x2): smoke test for the Bwen-8B set (scripts/smoke_8b.py).
 
 One model at a time, split over both T4s in float16. Part A checks the split on Bolmo-1B against
-the T2 main run; part B runs the Bwen-8B set on the first T2 and T1 main-run items and compares
-float16 with bfloat16. Builds the T1 and T2 main-run data and prints its SHA-256.
+the T2 main run; part B runs Bwen-8B and Bwen-8B-Stage1 on the first T2 and T1 main-run items and
+compares float16 with bfloat16. Builds the T1 and T2 main-run data and prints its SHA-256.
+
+Run 2. In run 1, /tmp became read-only during the second large download, and the kernel log was
+empty. Now the models load one shard at a time through /kaggle/working/shards, Xet downloads are
+off, and the smoke output is also written to /kaggle/working/logs/smoke_8b.log.
 
 Output: /kaggle/working/results/smoke_8b/ (records and summary.json)
 """
@@ -54,14 +58,9 @@ sh("nvidia-smi", check=False)
 sh("df", "-h", check=False)
 sh("free", "-g", check=False)
 
-# The model files go to the largest disk outside /kaggle/working (its contents are saved as output).
-candidates = [d for d in ["/tmp", "/root", "/kaggle/tmp"] if os.path.isdir(d)]
-free = {d: shutil.disk_usage(d).free for d in candidates}
-print("free GB:", {d: round(f / 1e9, 1) for d, f in free.items()}, flush=True)
-base = max(free, key=free.get)
+HF_HOME, SHARDS = f"{OUT}/hf_home", f"{OUT}/shards"  # small files, and one checkpoint shard at a time
 env = dict(os.environ, HF_HUB_DISABLE_PROGRESS_BARS="1", TRANSFORMERS_VERBOSITY="error",
-           HF_HOME=os.path.join(base, "hf_home"))
-print("HF_HOME:", env["HF_HOME"], flush=True)
+           HF_HOME=HF_HOME, HF_HUB_DISABLE_XET="1")
 
 os.chdir(WORK)
 sh(sys.executable, "scripts/fetch_massive.py", env=env)
@@ -71,10 +70,20 @@ for path in ["data/processed/t2_clean.jsonl", "data/processed/t2_main_perturbed.
              "data/processed/t1_identifiers.jsonl", "data/processed/t1_main_perturbed.jsonl"]:
     print("sha256", hashlib.sha256(open(path, "rb").read()).hexdigest(), path, flush=True)
 
-code = sh(sys.executable, "scripts/smoke_8b.py", "--out", f"{OUT}/results/smoke_8b",
-          "--scratch", os.path.join(base, "smoke_8b_fp16"), env=env, check=False)
+os.makedirs(f"{OUT}/logs", exist_ok=True)
+cmd = [sys.executable, "scripts/smoke_8b.py", "--out", f"{OUT}/results/smoke_8b", "--shards", SHARDS]
+print("+", " ".join(cmd), flush=True)
+with open(f"{OUT}/logs/smoke_8b.log", "w") as log:
+    proc = subprocess.Popen(cmd, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    for line in proc.stdout:
+        print(line, end="", flush=True)
+        log.write(line)
+        log.flush()
+    code = proc.wait()
 print("smoke_8b exit code:", code, flush=True)
 sh("df", "-h", check=False)
 sh("bash", "-c", f"wc -l {OUT}/results/smoke_8b/*/*/*/*.jsonl", check=False)
+shutil.rmtree(HF_HOME, ignore_errors=True)  # not part of the output
+shutil.rmtree(SHARDS, ignore_errors=True)
 if code:
     sys.exit(1)

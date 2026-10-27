@@ -6,11 +6,14 @@ Part A (Bolmo-1B, checks the split): the parent and the final model, each split 
 float32 and in float16, on the first T2 main-run items. Float32 must give the same outputs as the
 T2 main run (one GPU per model); float16 shows the effect of the lower precision on these models.
 
-Part B (Bwen-8B set): for each model, download (time, disk), load in float16 over both GPUs (time,
-memory per GPU), run the first T2 and T1 main-run items with gold scoring (time per prompt) and
-track the largest absolute activation and any inf/NaN after each decoder layer (float16 overflow).
-Then reload in bfloat16 (emulated on a T4) and rerun the first prompts for comparison. The model
-files are deleted after each model, so that the disk holds one model at a time.
+Part B (Bwen-8B set): for each model, load in float16 over both GPUs (time, memory per GPU), run
+the first T2 and T1 main-run items with gold scoring (time per prompt) and track the largest
+absolute activation and any inf/NaN after each decoder layer (float16 overflow). Then reload in
+bfloat16 (emulated on a T4) and rerun the first prompts for comparison.
+
+All models load shard by shard (``load_streamed``): the disk holds one shard at a time. In run 1,
+/tmp became read-only during the second large download. Byte models in float16 use the xLSTM
+float32 fix (``float32_xlstm``); in run 1, Bolmo-1B failed in plain float16.
 
 Output: <out>/<part>/<dtype>/<task>/<model>.jsonl and <out>/summary.json (rewritten after each step).
 """
@@ -20,7 +23,7 @@ from __future__ import annotations
 import argparse
 import gc
 import json
-import shutil
+import subprocess
 import time
 import traceback
 from pathlib import Path
@@ -145,62 +148,16 @@ def free_gpu(lm) -> None:
         torch.cuda.reset_peak_memory_stats(i)
 
 
-def hub_cache() -> Path:
-    from huggingface_hub.constants import HF_HUB_CACHE
-
-    return Path(HF_HUB_CACHE)
-
-
-def disk_free_gb() -> float:
-    path = hub_cache()
-    path.mkdir(parents=True, exist_ok=True)
-    return round(shutil.disk_usage(path).free / 1e9, 1)
-
-
-def fetch(spec, scratch: Path) -> tuple[str | None, dict]:
-    """Download the pinned revision. If the disk cannot hold the checkpoint, keep a float16 copy,
-    converted shard by shard (the same float16 weights as loading the original with dtype=float16)."""
-    from huggingface_hub import HfApi, hf_hub_download, snapshot_download
-    from safetensors.torch import load_file, save_file
-
-    info = HfApi().model_info(spec.repo, revision=spec.revision, files_metadata=True)
-    shards = [s for s in info.siblings if s.rfilename.endswith(".safetensors")]
-    need = sum(s.size or 0 for s in shards)
-    half = 2 * sum(info.safetensors.parameters.values())
-    free = shutil.disk_usage(hub_cache()).free
-    t0 = time.perf_counter()
-    skip = ["*.bin", "*.pth", "*.pt", "*.h5", "*.msgpack", "*.onnx", "original/*"]
-    if free > need + 3e9:
-        snapshot_download(spec.repo, revision=spec.revision, ignore_patterns=skip)
-        local, mode = None, "hub cache"
-    elif free > half + 3e9:
-        dest = scratch / spec.name
-        snapshot_download(spec.repo, revision=spec.revision, local_dir=dest, ignore_patterns=skip + ["*.safetensors"])
-        for s in shards:
-            src = hf_hub_download(spec.repo, s.rfilename, revision=spec.revision, cache_dir=scratch / "dl")
-            tensors = {k: (v.half() if v.is_floating_point() else v) for k, v in load_file(src).items()}
-            save_file(tensors, dest / s.rfilename, metadata={"format": "pt"})
-            del tensors
-            shutil.rmtree(scratch / "dl")
-        local, mode = str(dest), "float16 copy"
-    else:
-        raise RuntimeError(f"disk: {free / 1e9:.1f} GB free, {need / 1e9:.1f} GB needed ({half / 1e9:.1f} GB as float16)")
-    return local, {"mode": mode, "checkpoint_gb": round(need / 1e9, 1), "download_s": round(time.perf_counter() - t0, 1),
-                   "disk_free_gb_after": disk_free_gb()}
-
-
-def remove_files(spec, local: str | None) -> None:
-    if local:
-        shutil.rmtree(local, ignore_errors=True)
-    shutil.rmtree(hub_cache() / f"models--{spec.repo.replace('/', '--')}", ignore_errors=True)
+def disk() -> str:
+    return subprocess.run(["df", "-h"], capture_output=True, text=True).stdout
 
 
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", default="results/smoke_8b")
-    ap.add_argument("--scratch", default="/tmp/smoke_8b", help="float16 copies, if the disk is small")
+    ap.add_argument("--shards", default="/kaggle/working/shards", help="folder for one checkpoint shard at a time")
     ap.add_argument("--skip-1b", action="store_true")
-    ap.add_argument("--roles-8b", nargs="+", default=["parent", "final", "stage1"])
+    ap.add_argument("--roles-8b", nargs="+", default=["final", "stage1"], help="run 1 tested the parent")
     ap.add_argument("--t2-limit", type=int, default=10, help="T2 main-run items (about 3.4 prompts per item)")
     ap.add_argument("--t1-limit", type=int, default=5, help="T1 main-run items (about 7.4 prompts per item)")
     ap.add_argument("--bf16-t2-limit", type=int, default=3)
@@ -208,13 +165,21 @@ def main() -> None:
     ap.add_argument("--bf16-minutes", type=float, default=12, help="time limit per task for the bfloat16 rerun")
     args = ap.parse_args()
 
-    out, scratch = Path(args.out), Path(args.scratch)
+    out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
     summary: dict = {
         "gpus": [torch.cuda.get_device_name(i) for i in range(torch.cuda.device_count())],
         "torch": torch.__version__, "bf16_supported": torch.cuda.is_bf16_supported(),
-        "disk_free_gb_start": disk_free_gb(), "hub_cache": str(hub_cache()), "part_a": {}, "part_b": {},
+        "disk_start": disk(), "part_a": {}, "part_b": {},
     }
+
+    def load(spec, dtype):
+        t0 = time.perf_counter()
+        lm = load_model(spec, device="split", dtype=dtype, shard_dir=args.shards)
+        info = {"load_s": round(time.perf_counter() - t0, 1), "memory_after_load": gpu_memory(),
+                "layers_per_gpu": _layers_per_gpu(lm.model), "attn": lm.model.config._attn_implementation,
+                "xlstm_float32": sum(type(m).__name__ == "_Float32Kernel" for m in lm.model.modules())}
+        return lm, info
 
     def save():
         (out / "summary.json").write_text(json.dumps(summary, indent=2, ensure_ascii=False))
@@ -227,9 +192,7 @@ def main() -> None:
             for dtype in ("float32", "float16"):
                 lm = None
                 try:
-                    t0 = time.perf_counter()
-                    lm = load_model(spec, device="split", dtype=dtype)
-                    entry[dtype] = {"load_s": round(time.perf_counter() - t0, 1), "memory_after_load": gpu_memory()}
+                    lm, entry[dtype] = load(spec, dtype)
                     entry[dtype]["t2"] = run_task(lm, "t2", args.t2_limit, out / "part_a" / dtype)
                     entry[dtype]["memory_peak"] = gpu_memory()
                 except Exception:
@@ -239,19 +202,13 @@ def main() -> None:
                 save()
             a, b = (out / "part_a" / d / "t2_devanagari" / f"{spec.name}.jsonl" for d in ("float32", "float16"))
             entry["float16_vs_float32"] = compare(a, b)
-            remove_files(spec, None)
             save()
 
     for spec in load_specs(triplets=["bwen8b"], roles=args.roles_8b):
         entry = summary["part_b"][spec.name] = {}
-        local, lm = None, None
+        lm = None
         try:
-            local, entry["download"] = fetch(spec, scratch)
-            save()
-            t0 = time.perf_counter()
-            lm = load_model(spec, device="split", dtype="float16", local_dir=local)
-            entry["float16"] = {"load_s": round(time.perf_counter() - t0, 1), "memory_after_load": gpu_memory(),
-                                "layers_per_gpu": _layers_per_gpu(lm.model)}
+            lm, entry["float16"] = load(spec, "float16")
             save()
             monitor = ActivationMonitor(lm.model)
             for task, limit in (("t2", args.t2_limit), ("t1", args.t1_limit)):
@@ -264,10 +221,7 @@ def main() -> None:
             lm = None
             save()
 
-            t0 = time.perf_counter()
-            lm = load_model(spec, device="split", dtype="bfloat16", local_dir=local)
-            entry["bfloat16"] = {"load_s": round(time.perf_counter() - t0, 1),
-                                 "source": "float16 copy" if local else "original checkpoint"}
+            lm, entry["bfloat16"] = load(spec, "bfloat16")
             for task, limit in (("t2", args.bf16_t2_limit), ("t1", args.bf16_t1_limit)):
                 entry["bfloat16"][task] = run_task(lm, task, limit, out / "part_b" / "bfloat16", minutes=args.bf16_minutes)
                 name = {"t2": "t2_devanagari", "t1": "t1_identifiers"}[task]
@@ -279,8 +233,7 @@ def main() -> None:
             entry["error"] = traceback.format_exc()[-3000:]
         finally:
             free_gpu(lm)
-            remove_files(spec, local)
-            entry["disk_free_gb_after_cleanup"] = disk_free_gb()
+            entry["disk_after"] = disk()
             save()
 
 
