@@ -39,7 +39,7 @@ elif tars:
     with tarfile.open(tars[0]) as tar:
         tar.extractall(WORK)
 else:
-    sys.exit("attach the dataset devyashb/bytebench-code")
+    sys.exit("attach the dataset hiteshfigureout/bytebench-code")
 
 before = torch_version()
 sh(sys.executable, "-m", "pip", "install", "-q", "transformers==4.57.3", "xlstm==2.0.4")
