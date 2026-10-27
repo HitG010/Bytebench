@@ -11,6 +11,10 @@ Bolmo-family notes (from the model code on the Hub, checked 2026-10-13):
   Bolmo's ``generate()`` creates its state on the model's first device and hands it to the local
   encoder and decoder inside plain objects, which accelerate's hooks do not move. Thus only the
   global decoder layers are divided between the GPUs; every other module stays on GPU 0.
+- Float16: Bolmo's xLSTM layers set the forget-gate pre-activation at the sequence start to
+  -100,000, which float16 cannot hold (it becomes -inf, and the gate sums give NaN). In float16,
+  ``float32_xlstm`` computes the gate pre-activations and the mLSTM kernel in float32 (the local
+  layers only; their output goes back to float16).
 """
 
 from __future__ import annotations
@@ -61,6 +65,43 @@ def set_mlstm_backend(model: torch.nn.Module, backend: str) -> int:
         if isinstance(current, mLSTMBackend):
             module.mlstm_backend = mLSTMBackend(dataclasses.replace(current.config, **kernels))
             n += 1
+    return n
+
+
+class _Float32Kernel(torch.nn.Module):
+    """Runs an mLSTM backend in float32 and returns h in the input dtype (the states stay float32)."""
+
+    def __init__(self, backend: torch.nn.Module):
+        super().__init__()
+        self.backend = backend
+
+    @property
+    def config(self):  # BolmoXLSTMLayer switches config.mode between calls
+        return self.backend.config
+
+    def forward(self, q, k, v, i, f, c_initial=None, n_initial=None, m_initial=None, **kwargs):
+        f32 = lambda x: x.float() if x is not None else None  # noqa: E731
+        out = self.backend(f32(q), f32(k), f32(v), f32(i), f32(f), f32(c_initial), f32(n_initial), f32(m_initial), **kwargs)
+        if isinstance(out, tuple):
+            return out[0].to(q.dtype), out[1]
+        return out.to(q.dtype)
+
+
+def _float32_output(module, inputs, output):
+    return output.float()
+
+
+def float32_xlstm(model: torch.nn.Module) -> int:
+    """Float16 fix for Bolmo's xLSTM layers (module docstring). Returns the number of layers changed."""
+    n = 0
+    for module in model.modules():
+        if not hasattr(module, "mlstm_backend") or isinstance(module.mlstm_backend, _Float32Kernel):
+            continue
+        for name in ("igate_preact", "fgate_preact", "ifgate_preact"):
+            if hasattr(module, name):
+                getattr(module, name).register_forward_hook(_float32_output)
+        module.mlstm_backend = _Float32Kernel(module.mlstm_backend)
+        n += 1
     return n
 
 
@@ -115,20 +156,26 @@ def balance_layers(rest: int, layer_sizes: list[int], n_gpus: int) -> list[int]:
     return gpus
 
 
-def split_device_map(source: str, revision: str | None, remote: bool, n_gpus: int) -> dict[str, int]:
-    """Device map that divides the global decoder layers over ``n_gpus`` GPUs (module docstring)."""
+def _empty_model(spec: ModelSpec, dtype: torch.dtype | None = None) -> torch.nn.Module:
+    """The model of the pinned revision with empty (meta) weights."""
     from accelerate import init_empty_weights
     from transformers import AutoConfig, AutoModelForCausalLM
 
-    config = AutoConfig.from_pretrained(source, revision=revision, trust_remote_code=remote)
-    with init_empty_weights():
-        if remote:  # the class from the pinned revision (from_config would not pin the code)
-            from transformers.dynamic_module_utils import get_class_from_dynamic_module
+    remote = spec.kind == "byte"
+    config = AutoConfig.from_pretrained(spec.repo, revision=spec.revision, trust_remote_code=remote)
+    if remote:  # the class from the pinned revision (from_config would not pin the code)
+        from transformers.dynamic_module_utils import get_class_from_dynamic_module
 
-            cls = get_class_from_dynamic_module(config.auto_map["AutoModelForCausalLM"], source, revision=revision)
-            empty = cls(config)
-        else:
-            empty = AutoModelForCausalLM.from_config(config)
+        cls = get_class_from_dynamic_module(config.auto_map["AutoModelForCausalLM"], spec.repo, revision=spec.revision)
+    else:
+        cls = AutoModelForCausalLM._model_mapping[type(config)]
+    with init_empty_weights():
+        return cls._from_config(config, dtype=dtype) if dtype is not None else cls._from_config(config)
+
+
+def split_device_map(spec: ModelSpec, n_gpus: int) -> dict[str, int]:
+    """Device map that divides the global decoder layers over ``n_gpus`` GPUs (module docstring)."""
+    empty = _empty_model(spec)
     size = lambda m: sum(p.numel() for p in m.parameters())  # noqa: E731
     layer_sizes = [size(layer) for layer in empty.model.layers]
     device_map = {f"model.{name}": 0 for name, _ in empty.model.named_children() if name != "layers"}
@@ -491,12 +538,65 @@ class LoadedModel:
             torch.mps.empty_cache()
 
 
+def _device_of(name: str, device_map: dict) -> int | str:
+    """Device of a parameter or buffer: the entry for its longest module prefix in ``device_map``."""
+    parts = name.split(".")
+    for k in range(len(parts), -1, -1):
+        prefix = ".".join(parts[:k])
+        if prefix in device_map:
+            return device_map[prefix]
+    raise KeyError(f"{name} is not in the device map")
+
+
+def load_streamed(spec: ModelSpec, dtype: torch.dtype, device_map: dict, shard_dir: str) -> torch.nn.Module:
+    """Load the pinned checkpoint one shard at a time, straight to the devices of ``device_map``.
+
+    Each shard file is deleted after use, so the disk holds at most one shard (about 5 GB) instead
+    of the whole checkpoint (33 GB for Bwen-8B in float32). The weights are cast to ``dtype`` as
+    ``from_pretrained`` does.
+    """
+    import json
+    import os
+
+    from accelerate import dispatch_model
+    from accelerate.utils import set_module_tensor_to_device
+    from huggingface_hub import hf_hub_download
+    from huggingface_hub.utils import EntryNotFoundError
+    from safetensors import safe_open
+    from transformers import GenerationConfig
+
+    model = _empty_model(spec, dtype)
+    get = lambda f: hf_hub_download(spec.repo, f, revision=spec.revision, local_dir=shard_dir)  # noqa: E731
+    try:
+        shards = sorted(set(json.load(open(get("model.safetensors.index.json")))["weight_map"].values()))
+    except EntryNotFoundError:
+        shards = ["model.safetensors"]
+    for shard in shards:
+        path = get(shard)
+        with safe_open(path, framework="pt") as f:
+            for name in f.keys():
+                set_module_tensor_to_device(model, name, _device_of(name, device_map), value=f.get_tensor(name), dtype=dtype)
+        os.remove(path)
+    missing = [n for n, p in model.named_parameters() if p.device.type == "meta"]
+    if missing:
+        raise RuntimeError(f"{spec.repo}: {len(missing)} parameters not in the checkpoint, e.g. {missing[:3]}")
+    for name, buf in list(model.named_buffers()):
+        set_module_tensor_to_device(model, name, _device_of(name, device_map), value=buf)
+    model.tie_weights()
+    model = dispatch_model(model, device_map=device_map, skip_keys=getattr(model, "_skip_keys_device_placement", None))
+    try:
+        model.generation_config = GenerationConfig.from_pretrained(spec.repo, revision=spec.revision)
+    except OSError:
+        pass
+    return model
+
+
 def load_model(spec: ModelSpec, device: str = "cuda", dtype: str = "auto", mlstm_backend: str = "auto",
-               local_dir: str | None = None) -> LoadedModel:
+               shard_dir: str | None = None) -> LoadedModel:
     """Load one model. ``mlstm_backend``: auto (Bolmo's own choice), triton or native (byte models only).
 
-    ``device="split"``: one model over all visible GPUs (module docstring). ``local_dir``: load from a
-    local copy of the pinned revision (e.g. a float16 copy, when the disk is too small for float32).
+    ``device="split"``: one model over all visible GPUs (module docstring). ``shard_dir``: load the
+    checkpoint shard by shard through this folder (``load_streamed``), for a small disk.
     """
     from transformers import AutoModelForCausalLM, AutoTokenizer
 
@@ -509,19 +609,21 @@ def load_model(spec: ModelSpec, device: str = "cuda", dtype: str = "auto", mlstm
     torch_dtype = resolve_dtype(dtype, device)
     remote = spec.kind == "byte"
     # ``revision`` also pins the remote modeling/tokenization code of byte models.
-    source, revision = (local_dir, None) if local_dir else (spec.repo, spec.revision)
-    tokenizer = AutoTokenizer.from_pretrained(source, revision=revision, trust_remote_code=remote)
+    tokenizer = AutoTokenizer.from_pretrained(spec.repo, revision=spec.revision, trust_remote_code=remote)
     if split:
-        device_map = split_device_map(source, revision, remote, n_gpus)
+        device_map = split_device_map(spec, n_gpus)
     else:
         device_map = device if device.startswith("cuda") else None  # load straight to GPU; Colab RAM is small
-    model = AutoModelForCausalLM.from_pretrained(
-        source,
-        revision=revision,
-        trust_remote_code=remote,
-        dtype=torch_dtype,
-        device_map=device_map,
-    )
+    if shard_dir is not None:
+        model = load_streamed(spec, torch_dtype, device_map if split else {"": device}, shard_dir)
+    else:
+        model = AutoModelForCausalLM.from_pretrained(
+            spec.repo,
+            revision=spec.revision,
+            trust_remote_code=remote,
+            dtype=torch_dtype,
+            device_map=device_map,
+        )
     if not split:
         model.to(device)
     model.eval()
@@ -531,6 +633,8 @@ def load_model(spec: ModelSpec, device: str = "cuda", dtype: str = "auto", mlstm
         if mlstm_backend in _MLSTM_KERNELS:
             if set_mlstm_backend(model, mlstm_backend) == 0:
                 raise RuntimeError(f"{spec.repo}: no xLSTM layers found to switch to {mlstm_backend!r}")
+        if torch_dtype == torch.float16 and float32_xlstm(model) == 0:
+            raise RuntimeError(f"{spec.repo}: no xLSTM layers found for the float16 fix")
     lm = LoadedModel(spec, model, tokenizer, device, torch_dtype, backend)
     if split:
         lm.sync_devices = [f"cuda:{i}" for i in range(n_gpus)]
