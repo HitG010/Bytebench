@@ -6,6 +6,7 @@ Runs resume: records whose key is already in the output file are skipped.
 from __future__ import annotations
 
 import sys
+import time
 from pathlib import Path
 from typing import Iterable, Sequence
 
@@ -94,10 +95,12 @@ def run_model(
     prefill_tokenizer=None,
     shots: str = "clean",
     noisy_shots: int | None = None,
+    deadline: float | None = None,
 ) -> int:
     """``prefill_tokenizer``: if given, byte models use its token ends as prefill boundaries (batch size 1).
     ``shots``: clean (the same clean shots for every draw) or matched (``_jobs``); ``noisy_shots``:
-    with matched shots, how many show the noise (default: all)."""
+    with matched shots, how many show the noise (default: all). ``deadline``: Unix time after which no
+    new batch starts; a later run continues from the records (Kaggle stops a kernel at 12 hours)."""
     out_path = Path(out_path)
     done = _done_keys(out_path)
     label = lambda sp: "clean" if sp is None else shots_label(sp)  # noqa: E731
@@ -106,6 +109,9 @@ def run_model(
 
     n_written = 0
     for start in range(0, len(jobs), batch_size):
+        if deadline is not None and time.time() > deadline:
+            print(f"[{lm.spec.name}] time limit: stopped with {len(jobs) - start} of {len(jobs)} jobs left", file=sys.stderr)
+            break
         batch = jobs[start : start + batch_size]
         prompts = [
             build_prompt(ex, select_shots(shot_pool, ex, n_shots, shot_seed) if sp is None

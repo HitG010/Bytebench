@@ -6,6 +6,8 @@
     python scripts/run_eval.py --config configs/t1_main.yaml --offset 100 --roles final stage1 \
         --prefill-boundaries parent --no-score-gold --output-dir results/prefill   # repeat mechanism
     python scripts/run_eval.py --config configs/t1_canonical.yaml --limit 100   # canonical v2 pilot
+    python scripts/run_eval.py --config configs/t2_main.yaml --offset 100 --triplets bwen8b --roles final \
+        --device split --dtype float16 --shard-dir /kaggle/working/shards --output-dir results/main_8b   # 8B run
 
 ``--prefill-boundaries parent`` gives Bolmo the parent's token ends as prefill boundaries (output
 patches stay its own). Before each model, the first ``--check`` prompts must give the same output
@@ -33,6 +35,8 @@ def main() -> None:
     ap.add_argument("--roles", nargs="+", default=None)
     ap.add_argument("--device", default=default_device(), help="e.g. cuda:0; split: one model over all GPUs")
     ap.add_argument("--dtype", default="auto")
+    ap.add_argument("--shard-dir", default=None, help="load the checkpoint one shard at a time through this folder")
+    ap.add_argument("--deadline", type=float, default=None, help="Unix time after which no new prompt starts")
     ap.add_argument("--mlstm-backend", default="auto", choices=["auto", "triton", "native"])
     ap.add_argument("--offset", type=int, default=0, help="skip the first N clean items (e.g. the pilot items)")
     ap.add_argument("--limit", type=int, default=None, help="use at most N clean items after the offset")
@@ -73,7 +77,8 @@ def main() -> None:
             prefill_tokenizer[t] = AutoTokenizer.from_pretrained(parent.repo, revision=parent.revision)
 
     for spec in specs:
-        lm = load_model(spec, device=args.device, dtype=args.dtype, mlstm_backend=args.mlstm_backend)
+        lm = load_model(spec, device=args.device, dtype=args.dtype, mlstm_backend=args.mlstm_backend,
+                        shard_dir=args.shard_dir)
         try:
             if prefill_tokenizer and args.check:
                 # The free outputs are saved, to compare them with the run that used the own boundaries.
@@ -103,6 +108,7 @@ def main() -> None:
                 prefill_tokenizer=prefill_tokenizer.get(spec.triplet),
                 shots=args.shots or prm.get("shots", "clean"),
                 noisy_shots=prm.get("noisy_shots"),
+                deadline=args.deadline,
             )
         finally:
             lm.unload()

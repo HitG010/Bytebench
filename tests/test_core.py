@@ -152,6 +152,16 @@ def test_runner_end_to_end_and_resume(tmp_path):
     assert run_model(lm, exs[:10], shot_pool=exs, out_path=out, modes=("copy", "canonical")) == 0
 
 
+def test_runner_stops_at_the_deadline(tmp_path):
+    import time
+
+    exs = generate_identifiers(90, seed=3)
+    lm = PerfectCopier({e.context: e.span for e in exs})
+    out = tmp_path / "fake.jsonl"
+    assert run_model(lm, exs[:5], shot_pool=exs, out_path=out, deadline=time.time() - 1) == 0
+    assert run_model(lm, exs[:5], shot_pool=exs, out_path=out, deadline=time.time() + 600) == 5
+
+
 # --- specs ------------------------------------------------------------------------------
 
 def test_every_model_is_pinned():
