@@ -111,7 +111,7 @@ Source: Minixhofer et al., "Retrofitting language models to operate over bytes",
 
 ### Phase 3: Scale to 8B
 
-- [ ] Run the Bwen-8B set (Qwen3-8B-Base, Bwen-8B-Stage1, Bwen-8B). Smoke test done (`docs/smoke_8b.md`): all three run on Kaggle 2 × T4 in float16 (one model split over both GPUs; same answers as bfloat16 on 25 of 25 prompts per model). T1 + T2 at 900 items each: approx. 25.5 GPU-hours. Next: an 8B preregistration (NFC scoring in T2, tf_em fix for the subword parent).
+- [ ] Run the Bwen-8B set (Qwen3-8B-Base, Bwen-8B-Stage1, Bwen-8B). Smoke test done (`docs/smoke_8b.md`): all three run on Kaggle 2 × T4 in float16 (one model split over both GPUs; same answers as bfloat16 on 25 of 25 prompts per model). T1 + T2 at 900 items each: approx. 25.5 GPU-hours. Preregistration draft: `docs/preregistration_8b.md` (same items as at 1B, NFC exact match, predictions from the 1B results, 5 kernels in `kaggle/main_8b/`).
 - [ ] Run full T1 and T2: final number of items, both modes, 3 seeds.
 - [ ] Before that, change the canonical mode: use shots with noisy text and clean answers (the 1B main run with clean shots was at the floor). Write a new preregistration for it.
   - [x] Design: matched shots (each prompt's shots show the same noise as the test item; clean answers in canonical mode, answers as written in copy mode). Each clean item runs once per noise type with the same shots as its noisy draw. Config: `configs/t1_canonical.yaml` (draft).
