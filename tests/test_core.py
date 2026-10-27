@@ -164,3 +164,14 @@ def test_runner_records_gold_scores(tmp_path):
     run_model(lm, exs[:3], shot_pool=exs, out_path=out, score_gold=True)
     rows = list(read_jsonl(out))
     assert all(r["tf_em"] is True and r["gold_bytes"] == len((" " + r["gold"]).encode()) for r in rows)
+
+
+def test_balance_layers():
+    from bytebench.models import balance_layers
+
+    # contiguous blocks; GPU 0 also holds the other parameters, so it gets fewer layers
+    gpus = balance_layers(rest=1368, layer_sizes=[193] * 36, n_gpus=2)
+    assert gpus == sorted(gpus) and set(gpus) == {0, 1}
+    assert gpus.count(0) == 14
+    assert balance_layers(rest=0, layer_sizes=[1] * 4, n_gpus=2) == [0, 0, 1, 1]
+    assert balance_layers(rest=0, layer_sizes=[1] * 3, n_gpus=1) == [0, 0, 0]

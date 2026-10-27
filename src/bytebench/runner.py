@@ -136,6 +136,8 @@ def run_model(
                 "role": lm.spec.role,
                 "kind": lm.spec.kind,
                 "revision": getattr(lm.spec, "revision", None),
+                "dtype": str(getattr(lm, "dtype", "")).removeprefix("torch."),
+                "n_gpus": len(getattr(lm, "sync_devices", [None])),
                 "key": ex.key,
                 "id": ex.id,
                 "task": ex.task,

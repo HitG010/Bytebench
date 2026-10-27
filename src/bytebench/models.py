@@ -7,6 +7,10 @@ Bolmo-family notes (from the model code on the Hub, checked 2026-10-13):
   a T4 is 7.5. ``mlstm_backend="native"`` swaps in the pure-PyTorch kernels after loading.
 - The byte tokenizer runs the parent's subword tokenizer first (including any normalizer, e.g. NFC
   for Qwen) and adds subword-vocabulary embeddings at each byte ("expanded embeddings").
+- ``device="split"`` spreads one model over all visible GPUs (an 8B model in float16 on 2 x T4).
+  Bolmo's ``generate()`` creates its state on the model's first device and hands it to the local
+  encoder and decoder inside plain objects, which accelerate's hooks do not move. Thus only the
+  global decoder layers are divided between the GPUs; every other module stays on GPU 0.
 """
 
 from __future__ import annotations
@@ -98,6 +102,42 @@ def _sync(device: str) -> None:
         torch.mps.synchronize()
 
 
+def balance_layers(rest: int, layer_sizes: list[int], n_gpus: int) -> list[int]:
+    """GPU of each decoder layer: contiguous blocks, so that each GPU holds about the same number of
+    parameters. ``rest`` (all other parameters) is on GPU 0."""
+    share = (rest + sum(layer_sizes)) / n_gpus
+    gpus, load, gpu = [], rest, 0
+    for size in layer_sizes:
+        if gpu < n_gpus - 1 and load + size / 2 > share * (gpu + 1):
+            gpu += 1
+        gpus.append(gpu)
+        load += size
+    return gpus
+
+
+def split_device_map(source: str, revision: str | None, remote: bool, n_gpus: int) -> dict[str, int]:
+    """Device map that divides the global decoder layers over ``n_gpus`` GPUs (module docstring)."""
+    from accelerate import init_empty_weights
+    from transformers import AutoConfig, AutoModelForCausalLM
+
+    config = AutoConfig.from_pretrained(source, revision=revision, trust_remote_code=remote)
+    with init_empty_weights():
+        if remote:  # the class from the pinned revision (from_config would not pin the code)
+            from transformers.dynamic_module_utils import get_class_from_dynamic_module
+
+            cls = get_class_from_dynamic_module(config.auto_map["AutoModelForCausalLM"], source, revision=revision)
+            empty = cls(config)
+        else:
+            empty = AutoModelForCausalLM.from_config(config)
+    size = lambda m: sum(p.numel() for p in m.parameters())  # noqa: E731
+    layer_sizes = [size(layer) for layer in empty.model.layers]
+    device_map = {f"model.{name}": 0 for name, _ in empty.model.named_children() if name != "layers"}
+    device_map |= {name: 0 for name, _ in empty.named_children() if name != "model"}
+    gpus = balance_layers(size(empty) - sum(layer_sizes), layer_sizes, n_gpus)
+    device_map |= {f"model.layers.{i}": g for i, g in enumerate(gpus)}
+    return device_map
+
+
 def _gold_result(nll: float, continuation: str, tf_em: bool, tf_stop: bool) -> dict:
     n_bytes = len(continuation.encode("utf-8"))
     return {
@@ -180,6 +220,7 @@ class LoadedModel:
     def __init__(self, spec: ModelSpec, model, tokenizer, device: str, dtype: torch.dtype, mlstm_backend: str | None):
         self.spec, self.model, self.tokenizer = spec, model, tokenizer
         self.device, self.dtype, self.mlstm_backend = device, dtype, mlstm_backend
+        self.sync_devices = [device]  # all GPUs of a split model (load_model)
         self.tokenizer.padding_side = "left"
         if self.tokenizer.pad_token is None:
             self.tokenizer.pad_token = self.tokenizer.eos_token
@@ -217,7 +258,7 @@ class LoadedModel:
         input_ids = enc["input_ids"].to(self.device)
         common = dict(max_new_tokens=max_new_bytes, do_sample=False)
 
-        _sync(self.device)
+        self._sync()
         t0 = time.perf_counter()
         if self.is_byte:
             criteria = StoppingCriteriaList([StopOnString(tok, stop, prompt_len=0)])
@@ -233,7 +274,7 @@ class LoadedModel:
                 pad_token_id=tok.pad_token_id,
                 **common,
             )
-        _sync(self.device)
+        self._sync()
         seconds = time.perf_counter() - t0
 
         if self.is_byte:
@@ -247,6 +288,10 @@ class LoadedModel:
         else:
             texts = tok.batch_decode(out[:, input_ids.shape[1] :], skip_special_tokens=True)
         return BatchOutput(texts, seconds)
+
+    def _sync(self) -> None:
+        for device in self.sync_devices:
+            _sync(device)
 
     def _free_byte_caches(self) -> None:
         # Bolmo's generate() leaves local encoder/decoder inference caches behind; a plain forward
@@ -396,10 +441,10 @@ class LoadedModel:
         times = []
         for i in range(warmup + repeats):
             self._free_byte_caches()
-            _sync(self.device)
+            self._sync()
             t0 = time.perf_counter()
             self.model(input_ids)
-            _sync(self.device)
+            self._sync()
             if i >= warmup:
                 times.append(time.perf_counter() - t0)
         return times
@@ -446,26 +491,47 @@ class LoadedModel:
             torch.mps.empty_cache()
 
 
-def load_model(spec: ModelSpec, device: str = "cuda", dtype: str = "auto", mlstm_backend: str = "auto") -> LoadedModel:
-    """Load one model. ``mlstm_backend``: auto (Bolmo's own choice), triton or native (byte models only)."""
+def load_model(spec: ModelSpec, device: str = "cuda", dtype: str = "auto", mlstm_backend: str = "auto",
+               local_dir: str | None = None) -> LoadedModel:
+    """Load one model. ``mlstm_backend``: auto (Bolmo's own choice), triton or native (byte models only).
+
+    ``device="split"``: one model over all visible GPUs (module docstring). ``local_dir``: load from a
+    local copy of the pinned revision (e.g. a float16 copy, when the disk is too small for float32).
+    """
     from transformers import AutoModelForCausalLM, AutoTokenizer
 
+    split = device == "split"
+    n_gpus = torch.cuda.device_count() if split else 1
+    if split and n_gpus < 2:
+        raise RuntimeError(f"device=split needs 2 or more GPUs, found {n_gpus}")
+    if split:
+        device = "cuda:0"  # inputs go to the first module
     torch_dtype = resolve_dtype(dtype, device)
     remote = spec.kind == "byte"
     # ``revision`` also pins the remote modeling/tokenization code of byte models.
-    tokenizer = AutoTokenizer.from_pretrained(spec.repo, revision=spec.revision, trust_remote_code=remote)
+    source, revision = (local_dir, None) if local_dir else (spec.repo, spec.revision)
+    tokenizer = AutoTokenizer.from_pretrained(source, revision=revision, trust_remote_code=remote)
+    if split:
+        device_map = split_device_map(source, revision, remote, n_gpus)
+    else:
+        device_map = device if device.startswith("cuda") else None  # load straight to GPU; Colab RAM is small
     model = AutoModelForCausalLM.from_pretrained(
-        spec.repo,
-        revision=spec.revision,
+        source,
+        revision=revision,
         trust_remote_code=remote,
         dtype=torch_dtype,
-        device_map=device if device.startswith("cuda") else None,  # load straight to GPU; Colab RAM is small
+        device_map=device_map,
     )
-    model.to(device).eval()
+    if not split:
+        model.to(device)
+    model.eval()
     backend = None
     if remote:
         backend = mlstm_backend
         if mlstm_backend in _MLSTM_KERNELS:
             if set_mlstm_backend(model, mlstm_backend) == 0:
                 raise RuntimeError(f"{spec.repo}: no xLSTM layers found to switch to {mlstm_backend!r}")
-    return LoadedModel(spec, model, tokenizer, device, torch_dtype, backend)
+    lm = LoadedModel(spec, model, tokenizer, device, torch_dtype, backend)
+    if split:
+        lm.sync_devices = [f"cuda:{i}" for i in range(n_gpus)]
+    return lm

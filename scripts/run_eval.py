@@ -31,7 +31,7 @@ def main() -> None:
     ap.add_argument("--config", default="configs/experiment.yaml")
     ap.add_argument("--triplets", nargs="+", default=None)
     ap.add_argument("--roles", nargs="+", default=None)
-    ap.add_argument("--device", default=default_device())
+    ap.add_argument("--device", default=default_device(), help="e.g. cuda:0; split: one model over all GPUs")
     ap.add_argument("--dtype", default="auto")
     ap.add_argument("--mlstm-backend", default="auto", choices=["auto", "triton", "native"])
     ap.add_argument("--offset", type=int, default=0, help="skip the first N clean items (e.g. the pilot items)")
