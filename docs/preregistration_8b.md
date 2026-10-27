@@ -1,9 +1,9 @@
 # Preregistration: Bwen-8B main runs (T1 and T2)
 
-**Status: DRAFT (28 October 2026). Not frozen.** When the student approves it, it is frozen with the
-git tag `prereg-8b`, together with `scripts/confirmatory_8b.py`, `kaggle/main_8b/` and the code
-build that the kernels use. After that, do not change the predictions, the primary tests or the
-settings. Record any deviation in section 11.
+**Status: FROZEN on 28 October 2026** (approved by the student; git tag `prereg-8b`, together with
+`scripts/confirmatory_8b.py`, `kaggle/main_8b/` and the code build `build-8485721117bd` on the
+Kaggle dataset `hiteshfigureout/bytebench-code`; the build holds the code of commit `f13aa09`). Do
+not change the predictions, the primary tests or the settings. Record any deviation in section 11.
 
 Based on the 1B main runs (`docs/main_t1.md`, `docs/main_t2.md`) and the 8B smoke test
 (`docs/smoke_8b.md`). There is no 8B pilot: all predictions come from the 1B results.
@@ -194,11 +194,11 @@ section 5).
 - Each kernel runs one model at a time, because each model uses both GPUs. The kernels are in
   `kaggle/main_8b/` (`prepare.py` writes one folder for each kernel). The Kaggle quota is
   approximately 30 GPU-hours per week for each account. Thus the kernels can run on two accounts,
-  or over two weeks. The student chooses the account.
+  or over two weeks. Account (chosen by the student): `hiteshfigureout`.
 - No new prompt starts after 11 hours (Kaggle stops a kernel after 12 hours). If a kernel does not
   finish, a new kernel continues from its records (`prepare.py --resume`).
 - The kernels can run in any order. The tests run when all five kernels have finished.
 
 ## 11. Deviations
 
-None (draft).
+None.
