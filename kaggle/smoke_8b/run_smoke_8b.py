@@ -8,6 +8,9 @@ Run 2. In run 1, /tmp became read-only during the second large download, and the
 empty. Now the models load one shard at a time through /kaggle/working/shards, Xet downloads are
 off, and the smoke output is also written to /kaggle/working/logs/smoke_8b.log.
 
+Run 3. Run 2 passed part A (the float16 xLSTM fix: same answers as float32) and loaded both Bwen
+models, but their gold scoring failed on NFC-changed prompts (fixed). Part A is skipped.
+
 Output: /kaggle/working/results/smoke_8b/ (records and summary.json)
 """
 import glob
@@ -71,7 +74,7 @@ for path in ["data/processed/t2_clean.jsonl", "data/processed/t2_main_perturbed.
     print("sha256", hashlib.sha256(open(path, "rb").read()).hexdigest(), path, flush=True)
 
 os.makedirs(f"{OUT}/logs", exist_ok=True)
-cmd = [sys.executable, "scripts/smoke_8b.py", "--out", f"{OUT}/results/smoke_8b", "--shards", SHARDS]
+cmd = [sys.executable, "scripts/smoke_8b.py", "--out", f"{OUT}/results/smoke_8b", "--shards", SHARDS, "--skip-1b"]
 print("+", " ".join(cmd), flush=True)
 with open(f"{OUT}/logs/smoke_8b.log", "w") as log:
     proc = subprocess.Popen(cmd, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)

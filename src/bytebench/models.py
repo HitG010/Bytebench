@@ -429,16 +429,22 @@ class LoadedModel:
         chooses). Prompt bytes are forced in the prefill boundary mask, except the last one, which
         Bolmo decides in its first decoding step (the boundary predictor looks one byte ahead).
         Continuation bytes are forced in the decoder's boundary choice.
+
+        The bytes are those that the model reads: a tokenizer with a normalizer (NFC for Bwen) can
+        change them, e.g. a precomposed nukta letter (3 bytes) becomes two characters (6 bytes).
+        Forced ``ends`` need a prompt and continuation that the tokenizer does not change.
         """
         from transformers import LogitsProcessorList
 
         tok = self.tokenizer
         gold = self.encode(continuation)
         input_ids = tok([prompt], return_tensors="pt")["input_ids"].to(self.device)
-        n = len(prompt.encode("utf-8"))
+        n = input_ids.shape[1] - 1  # prompt bytes after BOS
         if ends is None:
             ends = [None] * (n + len(gold))
-        if len(ends) != n + len(gold) or input_ids.shape[1] != n + 1:
+        elif n != len(prompt.encode("utf-8")) or len(gold) != len(continuation.encode("utf-8")):
+            raise ValueError("forced ends: the tokenizer changes the prompt or the continuation (normalizer)")
+        if len(ends) != n + len(gold):
             raise ValueError(f"{len(ends)} forced ends and {input_ids.shape[1]} input ids for {n} + {len(gold)} bytes")
         last = int(input_ids[0, -1]) - tok.offset
         forcer = _ForcedBytes(gold, tok.offset, tok.eos_token_id, ends[n:], (last, ends[n - 1]))
@@ -452,8 +458,9 @@ class LoadedModel:
             )
         row = [t for t in out[0].tolist() if t != tok.pad_token_id][input_ids.shape[1] :]
         produced = tok.decode(row, skip_special_tokens=True)
-        if len(forcer.logps) != len(gold) or not produced.startswith(continuation):
-            raise RuntimeError(f"forced decoding went out of step: {produced!r} vs {continuation!r}")
+        expected = tok.decode(gold, skip_special_tokens=True)  # the continuation as the model reads it
+        if len(forcer.logps) != len(gold) or not produced.startswith(expected):
+            raise RuntimeError(f"forced decoding went out of step: {produced!r} vs {expected!r}")
         return forcer
 
     @contextmanager
