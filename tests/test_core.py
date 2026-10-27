@@ -182,3 +182,15 @@ def test_balance_layers():
     assert gpus.count(0) == 14
     assert balance_layers(rest=0, layer_sizes=[1] * 4, n_gpus=2) == [0, 0, 1, 1]
     assert balance_layers(rest=0, layer_sizes=[1] * 3, n_gpus=1) == [0, 0, 0]
+
+
+def test_subword_tf():
+    from bytebench.models import subword_tf
+
+    vocab = {1: " [", 2: "\u0924", 3: "]", 4: "]\n\n", 5: "\n", 6: "].", 7: "\ufffd", 8: "\ufffd\u093e"}
+    decode = lambda ids: "".join(vocab[i] for i in ids)  # noqa: E731
+    assert subword_tf(decode, [1, 2, 3], [1, 2, 3], after=5) == (True, True)
+    assert subword_tf(decode, [1, 2, 4], [1, 2, 3], after=1) == (True, True)  # "]" joined with the newlines
+    assert subword_tf(decode, [1, 2, 6], [1, 2, 3], after=5) == (True, False)  # gold written, no stop
+    assert subword_tf(decode, [1, 3, 3], [1, 2, 3], after=5) == (False, True)
+    assert subword_tf(decode, [1, 2, 8], [1, 2, 7], after=5)[0] is False  # partial character: ids must match

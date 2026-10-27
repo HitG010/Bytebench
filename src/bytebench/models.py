@@ -196,6 +196,22 @@ def _gold_result(nll: float, continuation: str, tf_em: bool, tf_stop: bool) -> d
     }
 
 
+def subword_tf(decode, greedy: list[int], target: list[int], after: int, stop: str = "\n") -> tuple[bool, bool]:
+    """``tf_em`` and ``tf_stop`` of a subword model from its greedy token at each gold position and
+    the greedy token ``after`` the gold.
+
+    The last gold token may also be a prefix of the greedy token: some tokenizers join the end of
+    the gold with the stop (Qwen: ``]`` and the newlines after it are one token), so greedy decoding
+    writes the gold and the stop in one step. The prefix test needs a whole character (a token that
+    ends inside a UTF-8 character decodes to U+FFFD).
+    """
+    last, gold_last = decode([greedy[-1]]), decode([target[-1]])
+    joined = greedy[-1] != target[-1] and "\ufffd" not in gold_last and last.startswith(gold_last)
+    tf_em = greedy[:-1] == target[:-1] and (greedy[-1] == target[-1] or joined)
+    tf_stop = last[len(gold_last):].startswith(stop) if joined else decode([after]).startswith(stop)
+    return tf_em, tf_stop
+
+
 class _ForcedBytes(LogitsProcessor):
     """Makes Bolmo's decoding loop emit the gold bytes, then one free step, then EOS.
 
@@ -355,7 +371,8 @@ class LoadedModel:
         byte, ``tf_em``: greedy decoding would produce every gold unit, and ``tf_stop``: after the
         gold, the greedy next unit is a newline (the stop string).
 
-        Subword models: one causal forward pass over the gold's canonical tokenization.
+        Subword models: one causal forward pass over the gold's canonical tokenization; the last
+        gold token may be a prefix of the greedy token (``subword_tf``).
         Byte models: a plain forward pass is NOT used, because Bolmo's prefill boundary predictor
         looks one byte ahead and leaks the next byte (a gold "+" scored ~0 loss although greedy
         decoding did not rank it in its top 3). Instead Bolmo's own decoding loop is forced to
@@ -367,9 +384,9 @@ class LoadedModel:
         cont, logp = self._subword_logp(prompt, continuation)
         target = torch.tensor(cont, device=self.device)
         gold_logp = logp[:-1].gather(1, target[:, None])[:, 0]
-        greedy = logp[:-1].argmax(-1)
-        stops = self.tokenizer.decode([int(logp[-1].argmax())]).startswith("\n")
-        return _gold_result(float(-gold_logp.sum()), continuation, bool((greedy == target).all()), stops)
+        greedy = logp.argmax(-1).tolist()
+        tf_em, tf_stop = subword_tf(self.tokenizer.decode, greedy[:-1], cont, greedy[-1])
+        return _gold_result(float(-gold_logp.sum()), continuation, tf_em, tf_stop)
 
     @torch.no_grad()
     def trace_gold(self, prompt: str, continuation: str, ends: list[bool | None] | None = None) -> dict:
