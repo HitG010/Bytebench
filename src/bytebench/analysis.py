@@ -10,6 +10,7 @@ from pathlib import Path
 
 import numpy as np
 
+from .metrics import em_nfc
 from .schema import read_jsonl
 from .stats import diff_in_diff, holm, mcnemar_exact, paired_bootstrap
 
@@ -20,8 +21,9 @@ def load(task_dir: Path) -> list[dict]:
     rows = []
     for path in sorted(task_dir.glob("*.jsonl")):
         rows.extend(read_jsonl(path))
-    for r in rows:  # records written before the metric existed
+    for r in rows:  # records written before the metrics existed
         r.setdefault("contains", float(bool(r["gold"].strip()) and r["gold"].strip() in r["pred"]))
+        r.setdefault("em_nfc", em_nfc(r["pred"], r["gold"]))
     return rows
 
 
@@ -44,6 +46,7 @@ def summary(rows: list[dict]) -> list[dict]:
         out.append({
             "model": model, "perturbation": pert, "rate": rate, "target": target, "mode": mode, "n": len(rs),
             "em_strict": np.mean([r["em_strict"] for r in rs]),
+            "em_nfc": np.mean([r["em_nfc"] for r in rs]),
             "em_norm": np.mean([r["em_norm"] for r in rs]),
             "cer": np.mean([r["cer"] for r in rs]),
             "context_units": np.mean([r["context_units"] for r in rs]),

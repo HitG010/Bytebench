@@ -19,7 +19,7 @@ def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--results", default="results")
     ap.add_argument("--task", default="t1_identifiers")
-    ap.add_argument("--metric", default="em_strict", choices=["em_strict", "em_norm", "contains"])
+    ap.add_argument("--metric", default="em_strict", choices=["em_strict", "em_nfc", "em_norm", "contains"])
     ap.add_argument("--clean", default="data/processed/t1_identifiers.jsonl", help="clean items (canonical forms)")
     ap.add_argument("--examples", type=int, default=50, help="failure examples per model for hand checks")
     args = ap.parse_args()

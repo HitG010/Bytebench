@@ -36,12 +36,19 @@ def test_clean_prediction():
 
 
 def test_score():
-    assert score("WH-1000XM5", "WH-1000XM5") == {"em_strict": 1.0, "contains": 1.0, "em_norm": 1.0, "cer": 0.0}
+    assert score("WH-1000XM5", "WH-1000XM5") == {"em_strict": 1.0, "em_nfc": 1.0, "contains": 1.0, "em_norm": 1.0, "cer": 0.0}
     s_span = score("model WH-1000XM5 hai", "WH-1000XM5")
     assert s_span["em_strict"] == 0.0 and s_span["contains"] == 1.0
     s = score("wh\u200b-1000xm5", "WH-1000XM5")
     assert s["em_strict"] == 0.0 and s["em_norm"] == 1.0
     assert score("\uff15\uff16\uff10", "560")["em_norm"] == 1.0  # NFKC folds fullwidth
+
+
+def test_em_nfc():
+    # precomposed nukta letter (gold as written) against base + nukta (what an NFC tokenizer reads)
+    s = score("\u092b\u093c\u0942\u0932", "\u095e\u0942\u0932")
+    assert s["em_strict"] == 0.0 and s["em_nfc"] == 1.0
+    assert score("a\u200bb", "ab")["em_nfc"] == 0.0  # NFC keeps zero-width characters
 
 
 def test_levenshtein():

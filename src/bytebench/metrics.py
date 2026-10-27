@@ -58,10 +58,18 @@ def cer(pred: str, gold: str) -> float:
     return levenshtein(pred, gold) / max(1, len(gold))
 
 
+def em_nfc(pred: str, gold: str) -> float:
+    """Exact match after NFC. A model whose tokenizer applies NFC (Qwen3, Bwen) cannot see or write
+    the non-NFC form of a text (e.g. precomposed nukta letters), so strict EM would score the
+    tokenizer. Equal to strict EM when NFC changes neither text."""
+    return float(unicodedata.normalize("NFC", pred) == unicodedata.normalize("NFC", gold.strip()))
+
+
 def score(pred: str, gold: str) -> dict[str, float]:
     """``pred`` must already be cleaned with :func:`clean_prediction`."""
     return {
         "em_strict": float(pred == gold.strip()),
+        "em_nfc": em_nfc(pred, gold),
         "contains": float(bool(gold.strip()) and gold.strip() in pred),  # right copy, maybe wrong span
         "em_norm": float(normalize(pred) == normalize(gold)),
         "cer": cer(pred, gold),
