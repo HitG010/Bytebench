@@ -20,8 +20,9 @@ triplets:
     stage1: {repo: allenai/Bwen-8B-Stage1, kind: byte, revision: 854da622962867062be79bc750172cd0a3f6c2a8}
     final: {repo: allenai/Bwen-8B, kind: byte, revision: b2644f7827c21c3276d70cb82e6558aa03b9670e}
     notes: >
-      ~33 GB float32 download. Needs an Ampere GPU (A100/L4) in bfloat16. The Qwen tokenizer applies
-      NFC, and Bwen inherits it, so canonical-equivalent Unicode perturbations are invisible to both.
+      ~33 GB float32 download (Bwen). Runs on Kaggle 2 x T4 in float16: device=split, shard-by-shard
+      loading, xLSTM float32 fix (docs/smoke_8b.md). The Qwen tokenizer applies NFC, and Bwen
+      inherits it, so canonical-equivalent Unicode perturbations are invisible to both.
 
   bolmo7b:
     parent: {repo: allenai/Olmo-3-1025-7B, kind: subword, revision: a81bae42db3975be1671e27b9c9a56da1a9f980f}

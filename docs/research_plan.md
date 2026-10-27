@@ -63,8 +63,8 @@ Source: Minixhofer et al., "Retrofitting language models to operate over bytes",
 | Device | Use | Limits |
 |---|---|---|
 | Mac M2 Pro, MPS, 17 GB | Pilot and accuracy runs for the 1B set (float32, native xLSTM kernels) | One model at a time. Do not use its times as latency results. |
-| Kaggle, 2 × T4, approx. 30 GPU-hours per week | 1B accuracy runs; T4 compatibility test | No bf16. Triton does not support compute capability 7.5. An 8B model in float32 does not fit. |
-| Rented A100 or L4, 2 to 4 days | 8B sets (Bwen); all latency results | Cost. Do the runs in one block. |
+| Kaggle, 2 × T4, approx. 30 GPU-hours per week | 1B accuracy runs; 8B accuracy runs in float16, one model over both GPUs (`docs/smoke_8b.md`) | No bf16 hardware. Triton does not support compute capability 7.5 officially (it works). An 8B model in float32 does not fit. |
+| Rented A100 or L4, 2 to 4 days | All latency results (and 8B runs, if Kaggle is too slow) | Cost. Do the runs in one block. |
 
 ## 6. Phases
 
@@ -111,7 +111,7 @@ Source: Minixhofer et al., "Retrofitting language models to operate over bytes",
 
 ### Phase 3: Scale to 8B
 
-- [ ] Run the Bwen-8B set (Qwen3-8B-Base, Bwen-8B-Stage1, Bwen-8B) on an A100 or L4 in bf16.
+- [ ] Run the Bwen-8B set (Qwen3-8B-Base, Bwen-8B-Stage1, Bwen-8B). Smoke test done (`docs/smoke_8b.md`): all three run on Kaggle 2 × T4 in float16 (one model split over both GPUs; same answers as bfloat16 on 25 of 25 prompts per model). T1 + T2 at 900 items each: approx. 25.5 GPU-hours. Next: an 8B preregistration (NFC scoring in T2, tf_em fix for the subword parent).
 - [ ] Run full T1 and T2: final number of items, both modes, 3 seeds.
 - [ ] Before that, change the canonical mode: use shots with noisy text and clean answers (the 1B main run with clean shots was at the floor). Write a new preregistration for it.
   - [x] Design: matched shots (each prompt's shots show the same noise as the test item; clean answers in canonical mode, answers as written in copy mode). Each clean item runs once per noise type with the same shots as its noisy draw. Config: `configs/t1_canonical.yaml` (draft).
