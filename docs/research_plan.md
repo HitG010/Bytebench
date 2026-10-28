@@ -135,6 +135,7 @@ Source: Minixhofer et al., "Retrofitting language models to operate over bytes",
 
 - [ ] Run the statistics: DiD with bootstrap CIs, McNemar with Holm correction.
 - [ ] Write a 4-page paper in the ACL template. Select non-archival.
+  - [x] First full draft (ACL long format, 8 pages + appendix; T1, canonical mode and T2 at 1B, the 8B replication, the repeat mechanism): `paper/main.tex`. Build: `cd paper && latexmk -xelatex -outdir=../build/paper main.tex`. Figures and generated tables: `python scripts/make_figures.py` (numbers in `paper/figures/figure_data.json`).
 - [ ] Submit to the next suitable venue (section 6.1).
 
 ### Phase 6: Hinglish and long paper
