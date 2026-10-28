@@ -32,7 +32,7 @@ The script is reproducible: it is the arXiv query list above with `sortBy=submit
 
 | Paper | What it does | Difference from this project |
 |---|---|---|
-| Wang et al., "When Is Noise Response Universal? Tokenization as the Hidden Variable" (arXiv 2608.26319, Aug 2026) | Character noise separates models because one character edit makes the tokenizer re-segment the word. Encoders and decoder LLMs. | No byte-level LLMs, no matched pairs, no Indian text, no exact copying. **Use its mechanism** in our token-inflation analysis. |
+| Tao, Friedland and Kong, "When Is Noise Response Universal? Tokenization as the Hidden Variable in Language Models" (arXiv 2608.26319, Aug 2026) | Character noise separates models because one character edit makes the tokenizer re-segment the word. Encoders and decoder LLMs. | No byte-level LLMs, no matched pairs, no Indian text, no exact copying. **Use its mechanism** in our token-inflation analysis. |
 | TokSuite (arXiv 2512.20757, Dec 2025) | 14 matched 1B models that differ only in tokenizer; noise tests | Multiple-choice only; no Hindi; not deployed byte LLMs. |
 | Aleph Alpha, "A Family of LLMs Liberated from Static Vocabularies" (arXiv 2603.15953, Mar 2026) | Converts Llama 3.1 8B/70B to byte-level HAT models; says HAT is more robust to spelling differences | English and German only; no systematic noise test. **This is another matched pair** (see below). |
 | "Quantifying and Mitigating Korean Jamo-Level Typographical Vulnerabilities in LLMs" (arXiv 2608.30229, Aug 2026) | Script-level typos inside Korean syllables; accuracy falls with noise | Korean, subword models only. It is the Korean counterpart of our Devanagari test. Cite it. |
