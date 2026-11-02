@@ -283,7 +283,8 @@ per model are the same as in the main run. The parent's token ends change 9.7 (f
    **Corrected by the split test below:** output-only forcing does not help the final model
    either. The effect needs the parent's boundaries in the input and in the output together.
 3. **For Stage 1, the input boundaries are a large problem.** With the parent's input boundaries,
-   Stage 1 gains 0.12 to 0.22 strict EM in every cell (clean 0.582 → 0.772). Stage 1's boundary
+   Stage 1 gains 0.12 to 0.22 strict EM in nine of ten noise cells and on clean items (clean 0.582 →
+   0.772); under antspeak it gains only +0.022 [+0.001, +0.043]. Stage 1's boundary
    predictor is a main cause of its weak copying. The Stage-2 training makes the final model
    tolerant of its own input boundaries.
 4. **No simple fix at inference time for the final model.** The input boundaries are known

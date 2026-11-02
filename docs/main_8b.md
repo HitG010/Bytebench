@@ -282,7 +282,7 @@ Final − parent DiD on the same items and noise cells. 1B: strict EM (the 1B pr
 
 - The 1B T2 results with NFC EM are the same as with strict EM, except nukta_decompose (+0.218, now significant) and its retention tests. The 1B tokenizers do not apply NFC.
 - Stage 1 − parent retention is negative at both sizes for most noise types, but smaller at 8B (for example drop −0.265 → −0.044, space_insert −0.254 → −0.052, punct_insert −0.132 → −0.006). Stage 1 is also much better at 8B on clean items (T1 0.582 → 0.811).
-- The two sets differ in more than size: a different parent family (OLMo-2 against Qwen3), a different tokenizer (the Qwen tokenizer applies NFC) and different Stage-2 data. Thus the 1B–8B differences are not an effect of size alone (preregistration, section 1).
+- The two sets differ in more than size: a different parent family (OLMo-2 against Qwen3), a different tokenizer (the Qwen tokenizer applies NFC) and possibly different Stage-2 data (the Nature paper describes one data mix and no separate 1B data). Thus the 1B–8B differences are not an effect of size alone (preregistration, section 1).
 
 ### 3.9 The tests without the smoke items
 

@@ -92,7 +92,7 @@ Source: Minixhofer et al., "Retrofitting language models to operate over bytes",
 - [x] Do the preregistered T1 main run (900 new items, Kaggle 2 × T4). Results: `docs/main_t1.md`. H1a 3 of 5, H1b, H2 and H3 supported. Canonical mode is at the floor and cannot answer RQ2 with clean shots.
 - [x] Analyse the repeat weakness (`docs/repeat_mechanism.md`). Count errors occur where Bolmo's patches do not follow the parent's tokens (+0.195 within character type and run length).
 - [x] Intervention test: force the parent's token boundaries on Bolmo and measure the count errors again (`docs/repeat_mechanism.md`). Partly causal: the parent's boundaries halve the final model's count errors on runs with different patching (0.307 → 0.149); one inverted boundary gives misses at 61% of good runs. Predictions 2–4 supported for the final model; prediction 1 not supported.
-- [x] Free generation with the parent's token boundaries in the prefill only (`docs/repeat_mechanism.md`). Final: no change in repeat EM (+0.013 [−0.011, +0.039]; prediction 5 not supported), clean unchanged (prediction 6 supported). Stage 1: +0.12 to +0.22 EM in every cell.
+- [x] Free generation with the parent's token boundaries in the prefill only (`docs/repeat_mechanism.md`). Final: no change in repeat EM (+0.013 [−0.011, +0.039]; prediction 5 not supported), clean unchanged (prediction 6 supported). Stage 1: +0.12 to +0.22 EM in nine of ten noise cells (antspeak +0.02).
 - [x] Forced decoding with output-only and input-only forcing (`docs/repeat_mechanism.md`). Final: neither alone helps, only both together (interaction −0.136 [−0.217, −0.052]); predictions 7–8 not supported. Stage 1: the two parts add up; the input part is larger.
 
 **Exit:** DiD with confidence intervals for 3 or more perturbation types.
@@ -136,6 +136,9 @@ Source: Minixhofer et al., "Retrofitting language models to operate over bytes",
 - [ ] Run the statistics: DiD with bootstrap CIs, McNemar with Holm correction.
 - [ ] Write a 4-page paper in the ACL template. Select non-archival.
   - [x] First full draft (ACL long format, 8 pages + appendix; T1, canonical mode and T2 at 1B, the 8B replication, the repeat mechanism): `paper/main.tex`. Build: `cd paper && latexmk -xelatex -outdir=../build/paper main.tex`. Figures and generated tables: `python scripts/make_figures.py` (numbers in `paper/figures/figure_data.json`).
+  - [x] Pre-submission review (2 November 2026): reviewer, methodology, literature and reproducibility critiques. Phase A (no GPU) done: exploratory reanalyses (`python scripts/exploratory.py`; `docs/exploratory.md`), corrected claims, deviations appendix, ethics and AI-assistance statements, new citations.
+  - [ ] Phase B (Kaggle; a preregistration addendum before each run): copy mode with noisy shots on the T1 main items at 1B; canonical mode at 8B; the Bolmo-7B triplet; optional: harder 8B cells, prompt and shot-seed variants.
+  - [ ] Phase C (release): LICENSE, CITATION.cff, dataset card, data on Hugging Face with a Zenodo DOI, README update, pinned environment, preregistration tags on GitHub, anonymous repository for review, `[review]` mode.
 - [ ] Submit to the next suitable venue (section 6.1).
 
 ### Phase 6: Hinglish and long paper
@@ -212,7 +215,8 @@ ByteLLMs/
 │   ├── check_repos.py, inspect_tokenizers.py, smoke_test.py   ✓
 │   ├── build_data.py, run_eval.py, analyze.py                 ✓
 │   ├── build_lexicon.py           +  Phase 6 (Dakshina)
-│   └── make_figures.py            +  Phase 5
+│   ├── make_figures.py            ✓  Phase 5
+│   └── exploratory.py             ✓  Phase 5 (not preregistered)
 ├── kaggle/smoke/                  ✓  T4 test kernel (scripts/kaggle_code.py uploads the code)
 ├── data/raw, data/processed       ✓  (not in git)
 ├── results/<task>/<model>.jsonl   ✓  (not in git)
