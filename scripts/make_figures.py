@@ -204,15 +204,15 @@ def fig_canonical(data: dict, out: Path) -> None:
     order = sorted(noises, key=lambda n: data["retention"][n]["contrast"][0]) + ["pooled"]
     fig, (a1, a2) = plt.subplots(2, 1, figsize=(3.03, 3.9), gridspec_kw={"height_ratios": [1, 1.25], "hspace": 0.62})
     recessive(a1)
-    color = SIZE["1B"]
+    # Mode colors as in panel (b): copy = the ID as written, canonical = the clean form.
+    mode_color = {"copy": ANSWER["as written"], "canonical": ANSWER["clean form"]}
     for i, n in enumerate(order):
         r = data["retention"][n]
-        for mode, dy, mk, face in (("copy", -0.16, "o", "white"), ("canonical", 0.16, "D", color)):
+        for mode, dy, mk in (("copy", -0.16, "o"), ("canonical", 0.16, "D")):
             est, lo, hi = r[mode][:3]
-            a1.plot([lo, hi], [i + dy] * 2, color=color, linewidth=1.0, zorder=2)
-            a1.plot(est, i + dy, mk, markersize=4 if mk == "o" else 3.6, markeredgecolor=color,
-                    markerfacecolor=face, markeredgewidth=1.0, zorder=3)
-        a1.plot([r["copy"][0], r["canonical"][0]], [i - 0.16, i + 0.16], color=color, linewidth=0.5, alpha=0.6)
+            a1.plot([lo, hi], [i + dy] * 2, color=mode_color[mode], linewidth=1.0, zorder=2)
+            a1.plot(est, i + dy, mk, markersize=4 if mk == "o" else 3.6, color=mode_color[mode], zorder=3)
+        a1.plot([r["copy"][0], r["canonical"][0]], [i - 0.16, i + 0.16], color=INK2, linewidth=0.5, alpha=0.6)
     a1.axhline(len(order) - 1.5, color=GRID, linewidth=0.8)
     a1.set_yticks(range(len(order)), order)
     mono(a1, a1.get_yticklabels(), 7)
@@ -221,8 +221,8 @@ def fig_canonical(data: dict, out: Path) -> None:
     a1.set_xlabel("Retention difference, final $-$ parent")
     a1.tick_params(axis="y", length=0)
     a1.set_title("(a) Copy and canonical mode", loc="left", pad=14)
-    a1.legend(handles=[Line2D([], [], marker="o", color=color, markerfacecolor="white", markersize=4, label="copy"),
-                       Line2D([], [], marker="D", color=color, markersize=3.6, label="canonical")],
+    a1.legend(handles=[Line2D([], [], marker="o", color=mode_color["copy"], markersize=4, label="copy"),
+                       Line2D([], [], marker="D", color=mode_color["canonical"], markersize=3.6, label="canonical")],
               loc="lower right", bbox_to_anchor=(1.0, 0.99), frameon=False, ncol=2, handlelength=1.4,
               borderaxespad=0.1, columnspacing=1.0)
 
@@ -291,9 +291,9 @@ def fig_repeat(data: dict, out: Path) -> None:
 
 def fig_answers(data: dict, out: Path) -> None:
     """Copy mode: what each model writes for a noisy ID, at 1B and 8B."""
-    cells = [("t1", n) for n in ["zero_width", "antspeak", "space_insert", "homoglyph", "random_case", "repeat"]]
+    cells = [("t1", n) for n in ["zero_width", "antspeak", "random_case", "repeat"]]
     cells += [("t2", "zero_width"), ("t2", "joiner_insert")]
-    fig, axes = plt.subplots(1, 2, figsize=(6.3, 2.5), sharey=True, gridspec_kw={"wspace": 0.06})
+    fig, axes = plt.subplots(1, 2, figsize=(6.3, 1.95), sharey=True, gridspec_kw={"wspace": 0.06})
     for ax, size in zip(axes, ("1B", "8B")):
         ax.spines[["top", "right", "left"]].set_visible(False)
         labels, ys = [], []
@@ -369,6 +369,47 @@ def table_effects(data: dict, task: str, out: Path) -> None:
     (out / f"effects_{task}.tex").write_text("\n".join(lines) + "\n")
 
 
+def table_exploratory(expl: dict, task: str, out: Path) -> None:
+    """Exploratory reanalyses (scripts/exploratory.py) per noise type: 1B and 8B columns.
+
+    Star: Holm p < 0.05 (adjusted retention) or a 95% interval without 0 (other estimates). Cluster
+    columns give the Holm p of the DiD with clusters resampled.
+    """
+    order = T1_ORDER if task == "t1" else T2_ORDER
+    one, eight = expl[f"1B {task.upper()}"], expl[f"8B {task.upper()}"]
+
+    def est(v, holm_p=None):
+        if v is None:
+            return "--"
+        sig = (holm_p < 0.05) if holm_p is not None else (v[1] > 0 or v[2] < 0)
+        return _num(v[0]) + ("$^{*}$" if sig else "")
+
+    def p(x):
+        return "$<$0.001" if x < 0.001 else f"{x:.3f}"
+
+    lines = []
+    for noise in order:
+        cells = []
+        shots = one.get("shot_design", {}).get(noise)
+        cells.append(est(shots[2]) if shots else "--")
+        for fam in ("B", "C"):
+            v = one["control_adjusted"][fam].get(noise)
+            cells.append(est(v[3:6], v[7]) if v else "--")
+        for d in (one, eight):
+            dec = d["decomposition"].get(noise)
+            cells.append(est(dec[1]) if dec else ("n/t" if d is eight else "--"))
+            cl = d["cluster"]["A"].get(noise)
+            cells.append(p(cl[9]) if cl else "n/t")
+            bpb = d["gold_bpb"].get(noise)
+            cells.append(est(bpb) if bpb else "n/t")
+            if d is one:
+                continue
+            room = d["room"].get(noise)
+            cells.append(f"{room[3]:.3f}" if room else "n/t")
+        lines.append("\\texttt{" + noise.replace("_", "\\_") + "} & " + " & ".join(cells) + " \\\\")
+    (out / f"exploratory_{task}.tex").write_text("\n".join(lines) + "\n")
+
+
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--r1-t1", default="results/main_t1/results/main")
@@ -377,6 +418,8 @@ def main() -> None:
     ap.add_argument("--canonical", default="results/canonical_v2_main")
     ap.add_argument("--runs", default="results/runs_t1/results/runs")
     ap.add_argument("--forced", nargs="+", default=["results/force_t1/results/runs", "results/force_split_t1/results/runs"])
+    ap.add_argument("--exploratory", default="results/exploratory/exploratory.json",
+                    help="output of scripts/exploratory.py (appendix table)")
     ap.add_argument("--out", default="paper/figures")
     ap.add_argument("--cached", action="store_true", help="plot from figure_data.json; do not compute again")
     args = ap.parse_args()
@@ -398,8 +441,10 @@ def main() -> None:
     tables = out.parent / "tables"
     tables.mkdir(exist_ok=True)
     table_clean(data["effects"], tables)
+    expl = json.loads(Path(args.exploratory).read_text())
     for task in ("t1", "t2"):
         table_effects(data["effects"], task, tables)
+        table_exploratory(expl, task, tables)
     print(f"wrote {sorted(p.name for p in out.glob('*'))}")
 
 
