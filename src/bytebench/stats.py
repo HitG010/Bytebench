@@ -34,6 +34,31 @@ def paired_bootstrap(values: np.ndarray, n_resamples: int = 10_000, alpha: float
     return Estimate(float(values.mean()), float(lo), float(hi), n, p)
 
 
+def cluster_bootstrap(
+    values: np.ndarray, clusters: list, n_resamples: int = 10_000, alpha: float = 0.05, seed: int = 0
+) -> Estimate:
+    """Mean of per-item values with a bootstrap over clusters (e.g. carrier templates) instead of items.
+
+    Items of one cluster are not independent: each resample draws whole clusters with replacement,
+    and its mean is the mean over all items of the drawn clusters. With one item per cluster, in item
+    order, the result is the same as paired_bootstrap.
+    """
+    values = np.asarray(values, dtype=float)
+    if len(values) == 0:
+        raise ValueError("no items")
+    names = sorted(set(clusters))
+    code = {c: k for k, c in enumerate(names)}
+    codes = np.array([code[c] for c in clusters])
+    sums = np.bincount(codes, weights=values, minlength=len(names))
+    counts = np.bincount(codes, minlength=len(names))
+    rng = np.random.default_rng(seed)
+    idx = rng.integers(0, len(names), size=(n_resamples, len(names)))
+    means = sums[idx].sum(axis=1) / counts[idx].sum(axis=1)
+    lo, hi = np.quantile(means, [alpha / 2, 1 - alpha / 2])
+    p = min(1.0, 2 * min(float((means <= 0).mean()), float((means >= 0).mean())))
+    return Estimate(float(values.mean()), float(lo), float(hi), len(values), p)
+
+
 def diff_in_diff(
     sub_clean: np.ndarray,
     sub_pert: np.ndarray,

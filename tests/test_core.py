@@ -78,6 +78,22 @@ def test_bootstrap_p_value():
     assert mixed.p > 0.5
 
 
+def test_cluster_bootstrap():
+    from bytebench.stats import cluster_bootstrap, paired_bootstrap
+
+    values = np.random.default_rng(1).normal(size=40)
+    one_per_cluster, item = cluster_bootstrap(values, list(range(40))), paired_bootstrap(values)
+    assert (one_per_cluster.value, one_per_cluster.lo, one_per_cluster.hi, one_per_cluster.p) == \
+        (item.value, item.lo, item.hi, item.p)
+    # Four clusters of identical items: the cluster interval is wider than the item interval.
+    grouped = np.repeat([1.0, -1.0, 1.0, 0.0], 10)
+    wide, narrow = cluster_bootstrap(grouped, list(np.repeat(list("abcd"), 10))), paired_bootstrap(grouped)
+    assert wide.value == narrow.value
+    assert wide.hi - wide.lo > narrow.hi - narrow.lo
+    with pytest.raises(ValueError):
+        cluster_bootstrap(np.array([]), [])
+
+
 def test_diff_in_diff_sign():
     n = 50
     est = diff_in_diff(np.ones(n), np.zeros(n), np.ones(n), np.ones(n))
