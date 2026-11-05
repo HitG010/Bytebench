@@ -25,12 +25,17 @@ from analyze_forcing import CONDITIONS, run_rows  # noqa: E402
 from analyze_forcing import load as load_traces  # noqa: E402
 from confirmatory_8b import INVISIBLE  # noqa: E402
 from confirmatory_canonical import PRIMARY, contrast, estimate  # noqa: E402
+from confirmatory_shots import BLOCKS, SELECTED, UNSELECTED, clean_shot_values, design_contrast  # noqa: E402
+from confirmatory_shots import estimate as sorted_estimate  # noqa: E402
+from confirmatory_shots import noisy_shot_values  # noqa: E402
+from confirmatory_shots import retention as shot_retention  # noqa: E402
 from matplotlib import font_manager  # noqa: E402
 from matplotlib.lines import Line2D  # noqa: E402
 from matplotlib.patches import Patch  # noqa: E402
 from secondary_8b import _rows, families  # noqa: E402
 
 from bytebench.analysis import failure_type, load  # noqa: E402
+from bytebench.stats import holm, paired_bootstrap  # noqa: E402
 
 # Validated categorical slots (light surface): 1B and 8B; answer types; patching groups.
 SIZE = {"1B": "#2a78d6", "8B": "#eb6834"}
@@ -131,6 +136,57 @@ def canonical_data(args) -> dict:
     return out
 
 
+def _row(e, p: float | None = None) -> list:
+    return [e.value, e.lo, e.hi, e.n, e.p if p is None else p]
+
+
+def shots_data(args) -> dict:
+    """Noisy-shot run (docs/main_noisy_shots.md): per noise type, final - parent retention with clean and
+    noisy shots, the design contrast (Holm), the retention with noisy shots (Holm) and the DiD in both designs."""
+    task = "t1_identifiers"
+    rows = [r for r in load(Path(args.noisy_shots) / task) if r["triplet"] == "bolmo1b" and r["mode"] == "copy"
+            and r.get("shots", "clean") != "clean"]
+    clean_rows = [r for r in load(Path(args.r1_t1) / task) if r["triplet"] == "bolmo1b" and r["mode"] == "copy"]
+    noisy, clean = noisy_shot_values(rows), clean_shot_values(clean_rows)
+    contrasts = {b: sorted_estimate(design_contrast(noisy, clean, [b])) for b in BLOCKS}
+    with_noisy = {b: sorted_estimate(shot_retention(noisy, "parent", "final", b)) for b in BLOCKS}
+    p_s, p_n = holm([contrasts[b].p for b in BLOCKS]), holm([with_noisy[b].p for b in BLOCKS])
+
+    def did(values, block, ids):
+        return paired_bootstrap(np.array([(values[("parent", block)][i][0] - values[("parent", block)][i][1])
+                                          - (values[("final", block)][i][0] - values[("final", block)][i][1]) for i in ids]))
+
+    out = {"primary": _row(sorted_estimate(design_contrast(noisy, clean, SELECTED))),
+           "unselected": _row(sorted_estimate(design_contrast(noisy, clean, UNSELECTED))), "noise": {}}
+    for b, ps, pn in zip(BLOCKS, p_s, p_n):
+        ids = sorted(noisy[("parent", b)].keys() & noisy[("final", b)].keys() & clean[("parent", b)].keys() & clean[("final", b)].keys())
+        out["noise"][b.split("@")[0]] = {
+            "clean": _row(sorted_estimate(shot_retention(clean, "parent", "final", b))), "noisy": _row(with_noisy[b], pn),
+            "contrast": _row(contrasts[b], ps), "did_clean": _row(did(clean, b, ids)), "did_noisy": _row(did(noisy, b, ids))}
+    return out
+
+
+def rq2_data(folder: str, triplet: str, metric: str) -> dict:
+    """Canonical run of one set: RQ2 contrast (pooled; per noise type with Holm) and the answers per mode."""
+    rows = [r for r in load(Path(folder) / "t1_identifiers") if r["triplet"] == triplet and r["role"] in ("parent", "final")
+            and r.get("shots", "clean") != "clean"]
+    values = per_item(rows, metric)
+    ests = {b: sorted_estimate(contrast(values, "parent", "final", [b])[2]) for b in PRIMARY}
+    out = {"pooled": _row(sorted_estimate(contrast(values, "parent", "final", PRIMARY)[2])),
+           "noise": {b.split("@")[0]: _row(ests[b], p) for b, p in zip(PRIMARY, holm([ests[b].p for b in PRIMARY]))},
+           "answers": {}}
+    written = {(r["key"], r["shots"]): r["gold"] for r in rows if r["mode"] == "copy"}
+    for mode in ("copy", "canonical"):
+        for role in ("parent", "final"):
+            c = Counter()
+            for r in rows:
+                w = written[(r["key"], r["shots"])]
+                if r["shots"] in PRIMARY and r["role"] == role and r["mode"] == mode and r["perturbation"] != "clean" and w != r["canonical"]:
+                    c["as written" if r["pred"] == w else "clean form" if r["pred"] == r["canonical"] else "other"] += 1
+            out["answers"][f"{mode}|{role}"] = dict(c)
+    return out
+
+
 def repeat_data(args) -> dict:
     """Count-error rates of ID runs by Bolmo's own input patching, under each boundary condition."""
     natural = Path(args.runs)
@@ -198,61 +254,91 @@ def fig_effects(data: dict, out: Path) -> None:
     plt.close(fig)
 
 
-def fig_canonical(data: dict, out: Path) -> None:
-    """RQ2: retention difference final − parent in copy and canonical mode, and the answer types."""
-    noises = [b.split("@")[0] for b in PRIMARY]
-    order = sorted(noises, key=lambda n: data["retention"][n]["contrast"][0]) + ["pooled"]
-    fig, (a1, a2) = plt.subplots(2, 1, figsize=(3.03, 3.9), gridspec_kw={"height_ratios": [1, 1.25], "hspace": 0.62})
-    recessive(a1)
-    # Mode colors as in panel (b): copy = the ID as written, canonical = the clean form.
-    mode_color = {"copy": ANSWER["as written"], "canonical": ANSWER["clean form"]}
-    for i, n in enumerate(order):
-        r = data["retention"][n]
-        for mode, dy, mk in (("copy", -0.16, "o"), ("canonical", 0.16, "D")):
-            est, lo, hi = r[mode][:3]
-            a1.plot([lo, hi], [i + dy] * 2, color=mode_color[mode], linewidth=1.0, zorder=2)
-            a1.plot(est, i + dy, mk, markersize=4 if mk == "o" else 3.6, color=mode_color[mode], zorder=3)
-        a1.plot([r["copy"][0], r["canonical"][0]], [i - 0.16, i + 0.16], color=INK2, linewidth=0.5, alpha=0.6)
-    a1.axhline(len(order) - 1.5, color=GRID, linewidth=0.8)
-    a1.set_yticks(range(len(order)), order)
-    mono(a1, a1.get_yticklabels(), 7)
-    a1.get_yticklabels()[-1].set_fontweight("bold")
-    a1.set_ylim(len(order) - 0.4, -0.6)
-    a1.set_xlabel("Retention difference, final $-$ parent")
-    a1.tick_params(axis="y", length=0)
-    a1.set_title("(a) Copy and canonical mode", loc="left", pad=14)
-    a1.legend(handles=[Line2D([], [], marker="o", color=mode_color["copy"], markersize=4, label="copy"),
-                       Line2D([], [], marker="D", color=mode_color["canonical"], markersize=3.6, label="canonical")],
-              loc="lower right", bbox_to_anchor=(1.0, 0.99), frameon=False, ncol=2, handlelength=1.4,
-              borderaxespad=0.1, columnspacing=1.0)
+def fig_shots_modes(data: dict, out: Path) -> None:
+    """Noisy shots at 1B, the RQ2 contrast at 1B and 8B, and what the models write in each mode."""
+    fig = plt.figure(figsize=(6.3, 2.5))
+    a1 = fig.add_axes([0.135, 0.17, 0.245, 0.68])  # explicit positions: the panels need different label widths
+    a2 = fig.add_axes([0.505, 0.17, 0.205, 0.68])
+    a3 = fig.add_axes([0.785, 0.17, 0.205, 0.68])
 
-    a2.spines[["top", "right", "left"]].set_visible(False)
-    labels, y = [], 0
-    for n in order[:-1]:
-        for role, short in (("parent", "parent"), ("final", "final")):
-            c = data["answers"][f"{n}|{role}"]
-            total, left = sum(c.values()), 0.0
-            for kind in ("clean form", "as written", "other"):
-                w = c.get(kind, 0) / total
-                a2.barh(y, w, left=left, height=0.78, color=ANSWER[kind], edgecolor="white", linewidth=1.0)
-                if kind != "other" and w >= 0.15:
-                    a2.text(left + w / 2, y, f"{w:.2f}", ha="center", va="center", fontsize=6.5,
-                            color="white" if kind == "as written" else INK)
-                left += w
-            labels.append(f"{n} · {short}" if role == "parent" else short)
-            y += 1
-        y += 0.35
-    ys = [i + 0.35 * (i // 2) for i in range(len(labels))]
-    a2.set_yticks(ys, labels)
-    mono(a2, a2.get_yticklabels(), 7)
-    a2.set_ylim(ys[-1] + 0.6, -0.6)
-    a2.set_xlim(0, 1)
-    a2.set_xlabel("Share of noisy draws (canonical mode)")
+    # (a) Final - parent retention in both shot designs, 1B.
+    noise = data["shots"]["noise"]
+    order = sorted(noise, key=lambda n: -noise[n]["clean"][0])
+    recessive(a1)
+    for i, n in enumerate(order):
+        c, k = noise[n]["clean"], noise[n]["noisy"]
+        a1.plot(c[1:3], [i - 0.17] * 2, color=ANSWER["other"], linewidth=1.0, zorder=2)
+        a1.plot(c[0], i - 0.17, "o", color=ANSWER["other"], markersize=3.8, zorder=3)
+        a1.plot(k[1:3], [i + 0.17] * 2, color=SIZE["1B"], linewidth=1.0, zorder=2)
+        a1.plot(k[0], i + 0.17, "o", markersize=3.8, markeredgewidth=0.9, markeredgecolor=SIZE["1B"],
+                markerfacecolor=SIZE["1B"] if k[4] < 0.05 else "white", zorder=3)
+    a1.set_yticks(range(len(order)), order)
+    mono(a1, a1.get_yticklabels(), 6.2)
+    a1.set_ylim(len(order) - 0.4, -0.6)
+    a1.set_xlabel("Retention, final $-$ parent")
+    a1.tick_params(axis="y", length=0)
+    a1.set_title("(a) 1B: clean and noisy shots", loc="left", pad=15)
+    a1.legend(handles=[Line2D([], [], marker="o", color=ANSWER["other"], markersize=3.8, label="clean shots"),
+                       Line2D([], [], marker="o", color=SIZE["1B"], markersize=3.8, label="noisy shots")],
+              loc="lower left", bbox_to_anchor=(-0.06, 0.985), frameon=False, ncol=2, handlelength=1.2, borderaxespad=0.1,
+              columnspacing=0.9, handletextpad=0.4)
+
+    # (b) RQ2 contrast at 1B and 8B.
+    names = [b.split("@")[0] for b in PRIMARY]
+    names = sorted(names, key=lambda n: data["rq2"]["1B"]["noise"][n][0]) + ["pooled"]
+    recessive(a2)
+    for i, n in enumerate(names):
+        for size, dy in (("1B", -0.17), ("8B", 0.17)):
+            v = data["rq2"][size]["pooled" if n == "pooled" else "noise"]
+            v = v if n == "pooled" else v[n]
+            a2.plot(v[1:3], [i + dy] * 2, color=SIZE[size], linewidth=1.0, zorder=2)
+            a2.plot(v[0], i + dy, MARKER[size], markersize=3.8, markeredgewidth=0.9, markeredgecolor=SIZE[size],
+                    markerfacecolor=SIZE[size] if v[4] < 0.05 else "white", zorder=3)
+    a2.axhline(len(names) - 1.5, color=GRID, linewidth=0.8)
+    a2.set_yticks(range(len(names)), names)
+    mono(a2, a2.get_yticklabels(), 6.2)
+    a2.get_yticklabels()[-1].set_fontweight("bold")
+    a2.set_ylim(len(names) - 0.4, -0.6)
+    a2.set_xlabel("Canonical $-$ copy")
     a2.tick_params(axis="y", length=0)
-    a2.set_title("(b) Answers to noisy IDs in canonical mode", loc="left")
-    a2.legend(handles=[Patch(color=ANSWER[k], label=lab) for k, lab in
-                       (("clean form", "clean form (correct)"), ("as written", "ID as written"), ("other", "other"))],
-              loc="upper center", bbox_to_anchor=(0.4, -0.28), ncol=3, frameon=False, handlelength=1.2)
+    a2.set_title("(b) RQ2 contrast", loc="left", pad=15)
+    a2.legend(handles=[Line2D([], [], marker=MARKER[s], color=SIZE[s], markersize=3.8, label=s) for s in SIZE],
+              loc="lower left", bbox_to_anchor=(-0.06, 0.985), frameon=False, ncol=2, handlelength=1.2, borderaxespad=0.1,
+              columnspacing=0.9, handletextpad=0.4)
+
+    # (c) Answers per set, mode and model, with noisy shots.
+    a3.spines[["top", "right", "left"]].set_visible(False)
+    labels, ys, y = [], [], 0.0
+    for size in ("1B", "8B"):
+        for mode in ("copy", "canonical"):
+            a3.text(0, y - 0.05, f"{size}, {mode} mode", fontsize=6.4, ha="left", va="center", color=INK)
+            y += 0.85
+            for role in ("parent", "final"):
+                c = data["rq2"][size]["answers"][f"{mode}|{role}"]
+                total, left = sum(c.values()), 0.0
+                for kind in ("as written", "clean form", "other"):
+                    w = c.get(kind, 0) / total
+                    a3.barh(y, w, left=left, height=0.82, color=ANSWER[kind], edgecolor="white", linewidth=0.8)
+                    if kind != "other" and w >= 0.2:
+                        a3.text(left + w / 2, y, f"{w:.2f}", ha="center", va="center", fontsize=5.8,
+                                color="white" if kind == "as written" else INK)
+                    left += w
+                labels.append(role)
+                ys.append(y)
+                y += 1
+            y += 0.15
+    a3.set_yticks(ys, labels)
+    mono(a3, a3.get_yticklabels(), 5.8)
+    a3.set_ylim(ys[-1] + 0.6, -0.5)
+    a3.set_xlim(0, 1)
+    a3.set_xticks([0, 0.5, 1], ["0", ".5", "1"])
+    a3.set_xlabel("Share of noisy draws")
+    a3.tick_params(axis="y", length=0)
+    a3.tick_params(axis="x", length=2.5)
+    a3.set_title("(c) Answers, noisy shots", loc="left", pad=15)
+    a3.legend(handles=[Patch(color=ANSWER[k], label=lab) for k, lab in (("as written", "as written"), ("clean form", "clean"), ("other", "other"))],
+              loc="lower left", bbox_to_anchor=(-0.32, 0.985), frameon=False, ncol=3, handlelength=0.8, borderaxespad=0.1,
+              columnspacing=0.6, handletextpad=0.3, fontsize=6.6)
     fig.savefig(out)
     plt.close(fig)
 
@@ -292,8 +378,7 @@ def fig_repeat(data: dict, out: Path) -> None:
 def fig_answers(data: dict, out: Path) -> None:
     """Copy mode: what each model writes for a noisy ID, at 1B and 8B."""
     cells = [("t1", n) for n in ["zero_width", "antspeak", "random_case", "repeat"]]
-    cells += [("t2", "zero_width"), ("t2", "joiner_insert")]
-    fig, axes = plt.subplots(1, 2, figsize=(6.3, 1.95), sharey=True, gridspec_kw={"wspace": 0.06})
+    fig, axes = plt.subplots(1, 2, figsize=(6.3, 1.45), sharey=True, gridspec_kw={"wspace": 0.06})
     for ax, size in zip(axes, ("1B", "8B")):
         ax.spines[["top", "right", "left"]].set_visible(False)
         labels, ys = [], []
@@ -309,7 +394,7 @@ def fig_answers(data: dict, out: Path) -> None:
                         ax.text(left + w / 2, y, f"{w:.2f}", ha="center", va="center", fontsize=5.8,
                                 color="white" if kind == "as written" else INK)
                     left += w
-                labels.append(f"{task.upper()} {n} · {role}" if j == 0 else role)
+                labels.append(f"{n} · {role}" if j == 0 else role)
                 ys.append(y)
         ax.set_yticks(ys, labels)
         ax.set_xlim(0, 1)
@@ -323,7 +408,7 @@ def fig_answers(data: dict, out: Path) -> None:
     fig.legend(handles=[Patch(color=ANSWER[k], label=lab) for k, lab in
                         (("as written", "ID as written (correct)"), ("clean form", "clean form (noise removed)"),
                          ("other", "other error"))],
-               loc="upper center", bbox_to_anchor=(0.55, 1.06), ncol=3, frameon=False, handlelength=1.2)
+               loc="upper center", bbox_to_anchor=(0.55, 1.12), ncol=3, frameon=False, handlelength=1.2)
     fig.savefig(out)
     plt.close(fig)
 
@@ -369,8 +454,8 @@ def table_effects(data: dict, task: str, out: Path) -> None:
     (out / f"effects_{task}.tex").write_text("\n".join(lines) + "\n")
 
 
-def table_exploratory(expl: dict, task: str, out: Path) -> None:
-    """Exploratory reanalyses (scripts/exploratory.py) per noise type: 1B and 8B columns.
+def table_exploratory(expl: dict, shots: dict, task: str, out: Path) -> None:
+    """Reanalyses (scripts/exploratory.py) and the DiD of the noisy-shot run per noise type: 1B and 8B columns.
 
     Star: Holm p < 0.05 (adjusted retention) or a 95% interval without 0 (other estimates). Cluster
     columns give the Holm p of the DiD with clusters resampled.
@@ -390,8 +475,7 @@ def table_exploratory(expl: dict, task: str, out: Path) -> None:
     lines = []
     for noise in order:
         cells = []
-        shots = one.get("shot_design", {}).get(noise)
-        cells.append(est(shots[2]) if shots else "--")
+        cells.append(est(shots["noise"][noise]["did_noisy"]) if task == "t1" else "--")
         for fam in ("B", "C"):
             v = one["control_adjusted"][fam].get(noise)
             cells.append(est(v[3:6], v[7]) if v else "--")
@@ -418,6 +502,8 @@ def main() -> None:
     ap.add_argument("--canonical", default="results/canonical_v2_main")
     ap.add_argument("--runs", default="results/runs_t1/results/runs")
     ap.add_argument("--forced", nargs="+", default=["results/force_t1/results/runs", "results/force_split_t1/results/runs"])
+    ap.add_argument("--noisy-shots", default="results/noisy_shots_main")
+    ap.add_argument("--canonical-8b", default="results/canonical_8b")
     ap.add_argument("--exploratory", default="results/exploratory/exploratory.json",
                     help="output of scripts/exploratory.py (appendix table)")
     ap.add_argument("--out", default="paper/figures")
@@ -430,12 +516,14 @@ def main() -> None:
     if args.cached:
         data = json.loads(cache.read_text())
     else:
-        data = {"effects": effect_data(args), "canonical": canonical_data(args), "repeat": repeat_data(args)}
+        data = {"effects": effect_data(args), "canonical": canonical_data(args), "repeat": repeat_data(args),
+                "shots": shots_data(args),
+                "rq2": {"1B": rq2_data(args.canonical, "bolmo1b", "em_strict"), "8B": rq2_data(args.canonical_8b, "bwen8b", "em_nfc")}}
         cache.write_text(json.dumps(data, indent=1, ensure_ascii=False) + "\n")
     style()
     fig_effects(data["effects"], out / "effects.pdf")
+    fig_shots_modes(data, out / "shots_modes.pdf")
     with plt.rc_context(COLUMN):  # column-wide figures: a little larger text
-        fig_canonical(data["canonical"], out / "canonical.pdf")
         fig_repeat(data["repeat"], out / "repeat.pdf")
     fig_answers(data["effects"], out / "answers.pdf")
     tables = out.parent / "tables"
@@ -444,7 +532,7 @@ def main() -> None:
     expl = json.loads(Path(args.exploratory).read_text())
     for task in ("t1", "t2"):
         table_effects(data["effects"], task, tables)
-        table_exploratory(expl, task, tables)
+        table_exploratory(expl, data["shots"], task, tables)
     print(f"wrote {sorted(p.name for p in out.glob('*'))}")
 
 
