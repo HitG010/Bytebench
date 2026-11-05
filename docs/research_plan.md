@@ -139,7 +139,7 @@ Source: Minixhofer et al., "Retrofitting language models to operate over bytes",
   - [x] Pre-submission review (2 November 2026): reviewer, methodology, literature and reproducibility critiques. Phase A (no GPU) done: exploratory reanalyses (`python scripts/exploratory.py`; `docs/exploratory.md`), corrected claims, deviations appendix, ethics and AI-assistance statements, new citations.
   - [ ] Phase B (Kaggle; a preregistration addendum before each run):
     - [x] Run 1: copy mode with noisy shots on the T1 main items at 1B (`docs/preregistration_noisy_shots.md`, tag `prereg-noisy-shots`; results `docs/main_noisy_shots.md`). The prediction is supported: −0.063 [−0.086, −0.040]. With noisy shots, no noise type that changes the ID has a significant advantage; the repeat disadvantage stays.
-    - [ ] Run 2: canonical mode at 8B (`docs/preregistration_canonical_8b.md`, tag `prereg-canonical-8b`; kernels running).
+    - [x] Run 2: canonical mode at 8B (`docs/preregistration_canonical_8b.md`, tag `prereg-canonical-8b`; results `docs/main_canonical_8b.md`). The prediction is not supported: −0.002 [−0.013, +0.009]. With noisy shots, both 8B models copy at the ceiling in copy mode and write the clean form in canonical mode.
     - [ ] Run 3: the Bolmo-7B triplet (smoke test `kaggle/smoke_7b/` first).
     - [ ] Optional: harder 8B cells, prompt and shot-seed variants.
   - [ ] Phase C (release): LICENSE, CITATION.cff, dataset card, data on Hugging Face with a Zenodo DOI, README update, pinned environment, preregistration tags on GitHub, anonymous repository for review, `[review]` mode.

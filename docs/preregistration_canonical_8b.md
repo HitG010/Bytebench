@@ -125,4 +125,4 @@ at 1B, the 95% CI half-width of the pooled contrast was 0.023 (816 items).
 
 ## 10. Deviations
 
-None yet.
+None. The main run (5–6 November 2026) followed the plan; results in `docs/main_canonical_8b.md`.
