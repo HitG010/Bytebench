@@ -129,4 +129,4 @@ A null result is a possible outcome and will be reported as such.
 
 ## 10. Deviations
 
-None yet.
+None. The main run (5 November 2026) followed the plan; results in `docs/main_noisy_shots.md`.
