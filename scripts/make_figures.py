@@ -3,7 +3,7 @@
     python scripts/make_figures.py
 
 The estimates are the ones of the confirmatory and secondary scripts: the same functions, metrics,
-families and Holm correction (1B: strict EM; 8B: NFC EM). The numbers that each figure shows are
+families and Holm correction (1B and 7B: strict EM; 8B: NFC EM). The numbers that each figure shows are
 also written to paper/figures/figure_data.json, so that the text can be checked against them.
 """
 
@@ -29,17 +29,20 @@ from confirmatory_shots import BLOCKS, SELECTED, UNSELECTED, clean_shot_values, 
 from confirmatory_shots import estimate as sorted_estimate  # noqa: E402
 from confirmatory_shots import noisy_shot_values  # noqa: E402
 from confirmatory_shots import retention as shot_retention  # noqa: E402
+from exploratory import cluster_families, cluster_map, decomposition, item_tables  # noqa: E402
+from exploratory_7b import pair_retention  # noqa: E402
 from matplotlib import font_manager  # noqa: E402
 from matplotlib.lines import Line2D  # noqa: E402
 from matplotlib.patches import Patch  # noqa: E402
 from secondary_8b import _rows, families  # noqa: E402
 
 from bytebench.analysis import failure_type, load  # noqa: E402
+from bytebench.schema import read_jsonl  # noqa: E402
 from bytebench.stats import holm, paired_bootstrap  # noqa: E402
 
-# Validated categorical slots (light surface): 1B and 8B; answer types; patching groups.
-SIZE = {"1B": "#2a78d6", "8B": "#eb6834"}
-MARKER = {"1B": "o", "8B": "s"}
+# Validated categorical slots (light surface): 1B, 7B and 8B (also told apart by marker); answer types.
+SIZE = {"1B": "#2a78d6", "7B": "#1baf7a", "8B": "#eb6834"}
+MARKER = {"1B": "o", "7B": "^", "8B": "s"}
 ANSWER = {"as written": "#6250d6", "clean form": "#1baf7a", "other": "#a3a29c"}
 INK, INK2, GRID = "#0b0b0b", "#52514e", "#e4e3df"
 COLUMN = {"font.size": 8.5, "axes.titlesize": 8.5, "xtick.labelsize": 7.5, "ytick.labelsize": 7.5, "legend.fontsize": 7.5}
@@ -47,7 +50,8 @@ COLUMN = {"font.size": 8.5, "axes.titlesize": 8.5, "xtick.labelsize": 7.5, "ytic
 T1_ORDER = ["antspeak", "random_case", "separator_swap", "homoglyph", "space_delete", "punct_insert",
             "space_insert", "drop", "zero_width", "repeat"]
 T2_ORDER = ["joiner_insert", "zero_width", "vowel_split", "punct_insert", "nukta_decompose", "nukta_precompose"]
-SETS = {"1B": "Bolmo-1B set (parent OLMo-2 1B)", "8B": "Bwen-8B set (parent Qwen3-8B-Base)"}
+SETS = {"1B": "Bolmo-1B set (parent OLMo-2 1B)", "7B": "Bolmo-7B set (parent Olmo-3 7B)",
+        "8B": "Bwen-8B set (parent Qwen3-8B-Base)"}
 
 
 def style() -> None:
@@ -85,6 +89,8 @@ def effect_data(args) -> dict:
     """{size: {task: {family: {noise: [est, lo, hi, n, holm p]}}}} for families A, B and C."""
     spec = {("1B", "t1"): (args.r1_t1, "bolmo1b", "em_strict", set()),
             ("1B", "t2"): (args.r1_t2, "bolmo1b", "em_strict", set()),
+            ("7B", "t1"): (args.r7, "bolmo7b", "em_strict", set()),
+            ("7B", "t2"): (args.r7, "bolmo7b", "em_strict", set()),
             ("8B", "t1"): (args.r8, "bwen8b", "em_nfc", set()),
             ("8B", "t2"): (args.r8, "bwen8b", "em_nfc", INVISIBLE)}
     out: dict = {}
@@ -208,8 +214,36 @@ def repeat_data(args) -> dict:
 
 # --- figures ----------------------------------------------------------------------------------
 
+def seven_data(args) -> dict:
+    """Exploratory checks of the Bolmo-7B runs (scripts/exploratory_7b.py): {task: {noise: {...}}}.
+
+    pair: final - parent retention on the items that both answer correctly when clean (Holm per task);
+    same: final - parent on the items that all three answer correctly when clean (Holm per task);
+    cluster: Holm p of the family-A DiD with clusters resampled (as in scripts/confirmatory_7b.py).
+    """
+    templates = {r["id"]: r["meta"]["template"] for r in read_jsonl(Path(args.t1_data))}
+    out: dict = {}
+    for task, folder in (("t1", "t1_identifiers"), ("t2", "t2_devanagari")):
+        rows = _rows(args.r7, folder, "bolmo7b")
+        clean, noisy = item_tables(rows, "em_strict")
+        noises = sorted(noisy["parent"])
+        pair = pair_retention(clean, noisy, noises)
+        pair_p = dict(zip(pair, holm([e.p for _, e in pair.values()])))
+        same = decomposition(clean, noisy, noises)
+        same_p = dict(zip(same, holm([a.p for _, a, _, _ in same.values()])))
+        clusters = cluster_families(clean, noisy, noises, cluster_map(rows, templates))["A"]
+        cell = {}
+        for n in noises:
+            k, e = pair[n]
+            m, a = same[n][0], same[n][1]
+            cell[n] = {"pair": [e.value, e.lo, e.hi, k, pair_p[n]], "same": [a.value, a.lo, a.hi, m, same_p[n]],
+                       "cluster": clusters[n][3] if n in clusters else None}
+        out[task] = cell
+    return out
+
+
 def fig_effects(data: dict, out: Path) -> None:
-    """Three effect panels (DiD, interface, training) for every noise cell, 1B against 8B."""
+    """Three effect panels (DiD, interface, training) for every noise cell: 1B, 7B and 8B."""
     rows = [("t1", n) for n in T1_ORDER] + [("t2", n) for n in T2_ORDER]
     ypos, y = [], 0.0
     for i, (task, _) in enumerate(rows):
@@ -220,17 +254,17 @@ def fig_effects(data: dict, out: Path) -> None:
     panels = [("A", "(a) Total effect\nfinal $-$ parent (DiD)"),
               ("B", "(b) Byte interface\nStage 1 $-$ parent (retention)"),
               ("C", "(c) Stage-2 training\nfinal $-$ Stage 1 (retention)")]
-    fig, axes = plt.subplots(1, 3, figsize=(6.3, 3.9), sharey=True, gridspec_kw={"wspace": 0.08})
+    fig, axes = plt.subplots(1, 3, figsize=(6.3, 4.7), sharey=True, gridspec_kw={"wspace": 0.08})
     for ax, (fam, title) in zip(axes, panels):
         recessive(ax)
         for (task, noise), yy in zip(rows, ypos):
-            for size, dy in (("1B", -0.18), ("8B", 0.18)):
+            for size, dy in (("1B", -0.27), ("7B", 0.0), ("8B", 0.27)):
                 v = data[size][task][fam].get(noise)
                 if v is None or v[0] is None:  # 8B nukta cells: invisible after NFC, not tested
                     continue
                 est, lo, hi, _, p = v
                 ax.plot([lo, hi], [yy + dy] * 2, color=SIZE[size], linewidth=1.1, solid_capstyle="round", zorder=2)
-                ax.plot(est, yy + dy, MARKER[size], markersize=4.2, zorder=3, markeredgewidth=1.0,
+                ax.plot(est, yy + dy, MARKER[size], markersize=3.8, zorder=3, markeredgewidth=0.9,
                         markeredgecolor=SIZE[size], markerfacecolor=SIZE[size] if p < 0.05 else "white")
         ax.set_title(title, loc="left", color=INK)
         ax.set_xlabel("Difference in exact match")
@@ -245,10 +279,11 @@ def fig_effects(data: dict, out: Path) -> None:
                      fontsize=7, fontweight="bold", color=INK)
     handles = [Line2D([], [], marker=MARKER[s], color=SIZE[s], markersize=4.2, linewidth=1.1, label=SETS[s])
                for s in SIZE]
-    handles += [Line2D([], [], marker="o", color=INK2, markersize=4.2, linewidth=0, label="Holm $p<0.05$"),
-                Line2D([], [], marker="o", color=INK2, markerfacecolor="white", markersize=4.2, linewidth=0,
-                       label="not significant")]
-    fig.legend(handles=handles, loc="upper center", ncol=4, frameon=False, bbox_to_anchor=(0.5, 1.03),
+    sig = [Line2D([], [], marker="o", color=INK2, markersize=4.2, linewidth=0, label="Holm $p<0.05$"),
+           Line2D([], [], marker="o", color=INK2, markerfacecolor="white", markersize=4.2, linewidth=0,
+                  label="not significant")]
+    handles = [handles[0], sig[0], handles[1], sig[1], handles[2]]  # columns fill first: row 1 = the three sets
+    fig.legend(handles=handles, loc="upper center", ncol=3, frameon=False, bbox_to_anchor=(0.5, 1.05),
                handlelength=1.6, columnspacing=1.4)
     fig.savefig(out)
     plt.close(fig)
@@ -376,10 +411,10 @@ def fig_repeat(data: dict, out: Path) -> None:
 
 
 def fig_answers(data: dict, out: Path) -> None:
-    """Copy mode: what each model writes for a noisy ID, at 1B and 8B."""
-    cells = [("t1", n) for n in ["zero_width", "antspeak", "random_case", "repeat"]]
-    fig, axes = plt.subplots(1, 2, figsize=(6.3, 1.45), sharey=True, gridspec_kw={"wspace": 0.06})
-    for ax, size in zip(axes, ("1B", "8B")):
+    """Copy mode: what each model writes for a noisy ID, at 1B, 7B and 8B."""
+    cells = [("t1", n) for n in ["zero_width", "antspeak", "random_case", "homoglyph", "repeat"]]
+    fig, axes = plt.subplots(1, 3, figsize=(6.3, 1.85), sharey=True, gridspec_kw={"wspace": 0.06})
+    for k, (ax, size) in enumerate(zip(axes, ("1B", "7B", "8B"))):
         ax.spines[["top", "right", "left"]].set_visible(False)
         labels, ys = [], []
         for i, (task, n) in enumerate(cells):
@@ -400,15 +435,15 @@ def fig_answers(data: dict, out: Path) -> None:
         ax.set_xlim(0, 1)
         ax.set_xticks([0, 0.25, 0.5, 0.75, 1], ["0", ".25", ".5", ".75", "1"])
         ax.set_ylim(ys[-1] + 0.7, -0.7)
-        ax.set_title(f"({'ab'[size == '8B']}) {SETS[size]}", loc="left")
-        ax.set_xlabel("Share of noisy draws (copy mode)")
+        ax.set_title(f"({'abc'[k]}) {SETS[size].replace(' (', chr(10) + '(')}", loc="left")
+        ax.set_xlabel("Share of noisy draws")
         ax.tick_params(axis="x", length=2.5)
         ax.tick_params(axis="y", length=0)
     mono(axes[0], axes[0].get_yticklabels())
     fig.legend(handles=[Patch(color=ANSWER[k], label=lab) for k, lab in
                         (("as written", "ID as written (correct)"), ("clean form", "clean form (noise removed)"),
                          ("other", "other error"))],
-               loc="upper center", bbox_to_anchor=(0.55, 1.12), ncol=3, frameon=False, handlelength=1.2)
+               loc="upper center", bbox_to_anchor=(0.55, 1.2), ncol=3, frameon=False, handlelength=1.2)
     fig.savefig(out)
     plt.close(fig)
 
@@ -420,30 +455,31 @@ def _num(x: float) -> str:
 
 
 def table_clean(data: dict, out: Path) -> None:
-    """Clean exact match per model (1B: strict EM; 8B: NFC EM, and strict EM for T2)."""
-    names = {"1B": ("OLMo-2 1B", "Bolmo-1B-Stage1", "Bolmo-1B"), "8B": ("Qwen3-8B-Base", "Bwen-8B-Stage1", "Bwen-8B")}
+    """Clean exact match per model (1B and 7B: strict EM; 8B: NFC EM, and strict EM for T2)."""
+    names = {"1B": ("OLMo-2 1B", "Bolmo-1B-Stage1", "Bolmo-1B"), "7B": ("Olmo-3 7B", "Bolmo-7B-Stage1", "Bolmo-7B"),
+             "8B": ("Qwen3-8B-Base", "Bwen-8B-Stage1", "Bwen-8B")}
     lines = []
-    for size in ("1B", "8B"):
-        metric = "em_strict" if size == "1B" else "em_nfc"
+    for size in ("1B", "7B", "8B"):
+        metric = "em_nfc" if size == "8B" else "em_strict"
         for role, name in zip(("parent", "stage1", "final"), names[size]):
             t1, t2 = (data[size][t]["clean"][f"{role}|{metric}"] for t in ("t1", "t2"))
             t2s = data[size]["t2"]["clean"][f"{role}|em_strict"]
             lines.append(f"{name} & {role.replace('stage1', 'Stage 1')} & {t1:.3f} & {t2:.3f} & {t2s:.3f} \\\\")
-        lines.append("\\midrule" if size == "1B" else "")
+        lines.append("" if size == "8B" else "\\midrule")
     (out / "clean.tex").write_text("\n".join(lines).rstrip() + "\n")
 
 
-def table_effects(data: dict, task: str, out: Path) -> None:
-    """All confirmatory estimates of one task: families A, B and C at 1B and 8B, with 95% CIs."""
+def table_effects(data: dict, task: str, out: Path, sizes=("1B", "8B"), name: str = "effects") -> None:
+    """All confirmatory estimates of one task: families A, B and C for the given sets, with 95% CIs."""
     order = T1_ORDER if task == "t1" else T2_ORDER
     lines = []
     for noise in order:
         est, ci = [noise.replace("_", "\\_")], [""]
-        for size in ("1B", "8B"):
+        for size in sizes:
             for fam in ("A", "B", "C"):
                 v = data[size][task][fam].get(noise)
                 if v is None or v[0] is None:
-                    est.append("--" if size == "1B" else "n/t")
+                    est.append("n/t" if size == "8B" else "--")
                     ci.append("")
                     continue
                 star = "$^{*}$" if v[4] < 0.05 else ""
@@ -451,7 +487,7 @@ def table_effects(data: dict, task: str, out: Path) -> None:
                 ci.append(f"\\scriptsize[{v[1]:+.3f}, {v[2]:+.3f}]".replace("-", "$-$").replace("+", "$+$"))
         lines.append("\\texttt{" + est[0] + "} & " + " & ".join(est[1:]) + " \\\\")
         lines.append(" & ".join(ci) + " \\\\[1pt]")
-    (out / f"effects_{task}.tex").write_text("\n".join(lines) + "\n")
+    (out / f"{name}_{task}.tex").write_text("\n".join(lines) + "\n")
 
 
 def table_exploratory(expl: dict, shots: dict, task: str, out: Path) -> None:
@@ -494,11 +530,32 @@ def table_exploratory(expl: dict, shots: dict, task: str, out: Path) -> None:
     (out / f"exploratory_{task}.tex").write_text("\n".join(lines) + "\n")
 
 
+def table_seven(seven: dict, task: str, out: Path) -> None:
+    """Bolmo-7B exploratory checks: final - parent retention on two item sets, and the clustered Holm p."""
+    order = T1_ORDER if task == "t1" else T2_ORDER
+
+    def est(v):
+        star = "$^{*}$" if v[4] < 0.05 else ""
+        ci = f"[{v[1]:+.3f}, {v[2]:+.3f}]".replace("-", "$-$").replace("+", "$+$")
+        return f"{_num(v[0])}{star} {{\\scriptsize {ci}}} & {v[3]}"
+
+    lines = []
+    for noise in order:
+        c = seven[task][noise]
+        cl = c["cluster"]
+        clp = "--" if cl is None else ("$<$0.001" if cl < 0.001 else f"{cl:.3f}")
+        lines.append("\\texttt{" + noise.replace("_", "\\_") + "} & " + est(c["pair"]) + " & " + est(c["same"])
+                     + f" & {clp} \\\\")
+    (out / f"seven_{task}.tex").write_text("\n".join(lines) + "\n")
+
+
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--r1-t1", default="results/main_t1/results/main")
     ap.add_argument("--r1-t2", default="results/t2_main")
+    ap.add_argument("--r7", default="results/main_7b")
     ap.add_argument("--r8", default="results/main_8b")
+    ap.add_argument("--t1-data", default="data/processed/t1_identifiers.jsonl", help="clean T1 items (templates)")
     ap.add_argument("--canonical", default="results/canonical_v2_main")
     ap.add_argument("--runs", default="results/runs_t1/results/runs")
     ap.add_argument("--forced", nargs="+", default=["results/force_t1/results/runs", "results/force_split_t1/results/runs"])
@@ -517,7 +574,7 @@ def main() -> None:
         data = json.loads(cache.read_text())
     else:
         data = {"effects": effect_data(args), "canonical": canonical_data(args), "repeat": repeat_data(args),
-                "shots": shots_data(args),
+                "shots": shots_data(args), "seven": seven_data(args),
                 "rq2": {"1B": rq2_data(args.canonical, "bolmo1b", "em_strict"), "8B": rq2_data(args.canonical_8b, "bwen8b", "em_nfc")}}
         cache.write_text(json.dumps(data, indent=1, ensure_ascii=False) + "\n")
     style()
@@ -532,6 +589,8 @@ def main() -> None:
     expl = json.loads(Path(args.exploratory).read_text())
     for task in ("t1", "t2"):
         table_effects(data["effects"], task, tables)
+        table_effects(data["effects"], task, tables, sizes=("7B",), name="effects7b")
+        table_seven(data["seven"], task, tables)
         table_exploratory(expl, data["shots"], task, tables)
     print(f"wrote {sorted(p.name for p in out.glob('*'))}")
 
