@@ -140,7 +140,7 @@ Source: Minixhofer et al., "Retrofitting language models to operate over bytes",
   - [ ] Phase B (Kaggle; a preregistration addendum before each run):
     - [x] Run 1: copy mode with noisy shots on the T1 main items at 1B (`docs/preregistration_noisy_shots.md`, tag `prereg-noisy-shots`; results `docs/main_noisy_shots.md`). The prediction is supported: −0.063 [−0.086, −0.040]. With noisy shots, no noise type that changes the ID has a significant advantage; the repeat disadvantage stays.
     - [x] Run 2: canonical mode at 8B (`docs/preregistration_canonical_8b.md`, tag `prereg-canonical-8b`; results `docs/main_canonical_8b.md`). The prediction is not supported: −0.002 [−0.013, +0.009]. With noisy shots, both 8B models copy at the ceiling in copy mode and write the clean form in canonical mode.
-    - [ ] Run 3: the Bolmo-7B triplet (smoke test `kaggle/smoke_7b/` first).
+    - [x] Run 3: the Bolmo-7B triplet (smoke test and dtype check `docs/smoke_7b.md`; `docs/preregistration_7b.md`, tag `prereg-7b`; results `docs/main_7b.md`). The repeat (−0.170) and nukta_precompose (−0.361) disadvantages repeat; 2 of 5 predicted T1 advantages are significant as DiDs, and with retention on the same items only homoglyph is left. Float16 only.
     - [ ] Optional: harder 8B cells, prompt and shot-seed variants.
   - [ ] Phase C (release): LICENSE, CITATION.cff, dataset card, data on Hugging Face with a Zenodo DOI, README update, pinned environment, preregistration tags on GitHub, anonymous repository for review, `[review]` mode.
 - [ ] Submit to the next suitable venue (section 6.1).
