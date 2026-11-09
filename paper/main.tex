@@ -71,7 +71,7 @@ on Noisy Indian Identifiers and Devanagari Text}
 \maketitle
 
 \begin{abstract}
-Byte-level language models are often expected to handle noisy text better than subword models, but most evidence compares models that also differ in architecture and data. Byteification converts a subword model into a byte-level model in two stages. With two such triplets, Bolmo-1B and Bwen-8B, we test exact copying of noisy spans in Indian text: synthetic identifiers in English and Hinglish sentences, and Devanagari spans. All main tests were preregistered. With clean example answers, the 1B byte model keeps noisy identifiers more faithfully than its parent under four noise types (up to \pos0.12 exact match). On the same items with examples that show the noise, none of these advantages stays significant; only its disadvantage under repeated characters remains (\negv0.12). It also loses precomposed nukta letters (\negv0.30). The intermediate checkpoint is less robust than the parent for most noise types. At 8B, no predicted advantage replicates. With noisy examples, both 8B models do what the examples show: they copy the noise (0.99) or write the clean form (0.85--0.88), and the byte model and its parent do not differ overall. A retrofitted byte interface alone does not make a model robust to noisy text, and for most noise types the examples in the prompt matter more than byte input.
+Byte-level language models are often expected to handle noisy text better than subword models, but most evidence compares models that also differ in architecture and data. Byteification converts a subword model into a byte-level model in two stages. With three such sets, Bolmo-1B, Bolmo-7B and Bwen-8B, we test exact copying of noisy spans in Indian text: synthetic identifiers in English and Hinglish sentences, and Devanagari spans. All main tests were preregistered. With clean example answers, the 1B byte model keeps noisy identifiers more faithfully than its parent under four noise types (up to \pos0.12 exact match), but with examples that show the noise none of these advantages stays significant. At 7B, two of five predicted advantages appear, and on the items that both models copy correctly when clean only one remains (look-alike letters); at 8B, none replicates. The disadvantages replicate: the byte models lose more under repeated characters at all three sizes (\negv0.07 to \negv0.17), and both Bolmo models drop the vowel sign or virama before precomposed nukta letters (\negv0.30 and \negv0.36). The intermediate checkpoints are less robust than their parents for most noise types. With noisy examples, both 8B models do what the examples show: they copy the noise (0.99) or write the clean form (0.85--0.88). A retrofitted byte interface alone does not make a model robust to noisy text, and for most noise types the examples in the prompt matter more than byte input.
 \end{abstract}
 
 \section{Introduction}
@@ -82,11 +82,11 @@ Subword tokenization is a plausible cause of errors on this input: one inserted 
 
 Byteification \citep{minixhofer2026retrofitting} allows a more controlled comparison. It retrofits a pretrained subword LLM into a byte-level model in two stages (Figure~\ref{fig:design}). Stage~1 trains a new byte interface (a local encoder, a boundary predictor that groups bytes into patches, and a local decoder) while the parent's Transformer stays frozen; the boundary predictor learns to reproduce the parent's token boundaries. Stage~2 trains all weights on 39.3B more tokens, which include 75M tokens of English character-level exercises. The parent, Stage-1 and final checkpoints are public. The triplet therefore separates two steps: parent~$\to$~Stage~1, which adds a byte interface that imitates the parent, and Stage~1~$\to$~final, which trains all weights, the interface included, on more data. The byteification paper reports large gains on character-level benchmarks, including the multilingual EXECUTE \citep{edman2025execute}, but no evaluation under noise and no results for Hindi alone.
 
-We ask three questions. \textbf{RQ1:} Under noise, does the byteified model copy a noisy string more faithfully than its subword parent? \textbf{RQ2:} Does this change when the gold answer is the clean form of the noisy string? \textbf{RQ3:} Does the difference appear with the byte interface (Stage~1) or only after Stage-2 training? We then test whether the 1B results replicate at 8B, with a different parent family. Our contributions:
+We ask three questions. \textbf{RQ1:} Under noise, does the byteified model copy a noisy string more faithfully than its subword parent? \textbf{RQ2:} Does this change when the gold answer is the clean form of the noisy string? \textbf{RQ3:} Does the difference appear with the byte interface (Stage~1) or only after Stage-2 training? We then test whether the 1B results replicate at 7B, with a parent from the same developer, and at 8B, with a different parent family. Our contributions:
 \begin{itemize}
 \item An exact-copy benchmark with known gold answers: synthetic Indian identifiers (T1) and Devanagari slot spans from MASSIVE hi-IN (T2), with 14 noise types, two context controls and two gold definitions (\S\ref{sec:benchmark}).
-\item Six preregistered evaluations of two byteified triplets with identical prompts and output budgets in bytes, and exploratory checks of clustered items and model reliability (\S\ref{sec:setup}--\ref{sec:results}). The advantages of the 1B byte model depend on the shots, but its repeat disadvantage does not. At 8B the predicted advantages do not replicate, and both models copy or normalize as the shots show.
-\item Two failure modes of retrofitted byte models (\S\ref{sec:analysis}): count errors on repeated characters where the byte model's patches differ from its parent's tokens, which forcing the parent's boundaries halves under forced decoding; and dropped combining marks next to a nukta.
+\item Seven preregistered evaluations of three byteified sets with identical prompts and output budgets in bytes, and exploratory checks of clustered items and model reliability (\S\ref{sec:setup}--\ref{sec:results}). The advantages of the 1B byte model depend on the shots and do not generalize: at 7B only a homoglyph advantage survives a check of model reliability, and at 8B none replicates. The disadvantages replicate.
+\item Two failure modes of retrofitted byte models (\S\ref{sec:analysis}): count errors on repeated characters where the byte model's patches differ from its parent's tokens, which forcing the parent's boundaries halves under forced decoding; and dropped combining marks next to a nukta, with the same pattern at 1B and 7B.
 \end{itemize}
 
 \begin{figure}[t]
@@ -192,13 +192,13 @@ Noise type & Rate & Noisy form \\
 \label{sec:setup}
 
 \paragraph{Models.}
-The Bolmo-1B set has OLMo-2 1B \citep{olmo2024olmo2} as parent, Bolmo-1B-Stage1 and Bolmo-1B; the Bwen-8B set has Qwen3-8B-Base \citep{yang2025qwen3}, Bwen-8B-Stage1 and Bwen-8B \citep{minixhofer2026retrofitting}. All are base models, pinned to a fixed revision (Appendix~\ref{app:models}). The Qwen3 tokenizer applies NFC normalization, and Bwen reuses it, so the two nukta noise types are invisible to the whole 8B set; the OLMo-2 tokenizer has no normalizer.
+The Bolmo-1B set has OLMo-2 1B \citep{olmo2024olmo2} as parent, Bolmo-1B-Stage1 and Bolmo-1B; the Bwen-8B set has Qwen3-8B-Base \citep{yang2025qwen3}, Bwen-8B-Stage1 and Bwen-8B \citep{minixhofer2026retrofitting}; the Bolmo-7B set has Olmo~3 7B \citep[Olmo-3-1025-7B;][]{olmo2025olmo3}, Bolmo-7B-Stage1 and Bolmo-7B. All are base models, pinned to a fixed revision (Appendix~\ref{app:models}). The Qwen3 tokenizer applies NFC normalization, and Bwen reuses it, so the two nukta noise types are invisible to the whole 8B set; the OLMo-2 and Olmo~3 tokenizers have no normalizer, so all noise is visible to the 1B and 7B sets.
 
 \paragraph{Prompts and decoding.}
-Every model gets the same prompt: an instruction (\textit{Copy the order ID from the text exactly as it is written.}), four clean shots of the same identifier or slot type, and the test text (Appendix~\ref{app:prompts}). Three runs use noisy shots instead: two of the four shots show the test item's noise type (\S\ref{sec:shots}, \S\ref{sec:canonical}). Decoding is greedy with batch size 1 and stops at a newline. The output budget is counted in UTF-8 bytes and is the same for all models (twice the gold length plus 8 bytes), so a subword model does not get more output characters than a byte model. The 1B models run in float32 on one NVIDIA T4; the 8B models run in float16, split over two T4s, with the byte models' mLSTM layers in float32.
+Every model gets the same prompt: an instruction (\textit{Copy the order ID from the text exactly as it is written.}), four clean shots of the same identifier or slot type, and the test text (Appendix~\ref{app:prompts}). Three runs use noisy shots instead: two of the four shots show the test item's noise type (\S\ref{sec:shots}, \S\ref{sec:canonical}). Decoding is greedy with batch size 1 and stops at a newline. The output budget is counted in UTF-8 bytes and is the same for all models (twice the gold length plus 8 bytes), so a subword model does not get more output characters than a byte model. The 1B models run in float32 on one NVIDIA T4; the 7B and 8B models run in float16, split over two T4s, with the byte models' mLSTM layers in float32. The 7B byte models do not fit on two T4s in float32 (Appendix~\ref{app:models}).
 
 \paragraph{Metrics.}
-The primary metric is exact match (EM) after removing leading and trailing whitespace. For the 8B set we compare after NFC (\emph{NFC EM}), because a model whose tokenizer applies NFC cannot read or write a non-NFC string; NFC changes no T1 text. Secondary metrics are \emph{normalized EM} (NFKC, invisible characters removed, case folded, whitespace collapsed), \emph{contains} (the gold appears in the answer), and the gold answer's cost in bits per byte under forced decoding (Appendix~\ref{app:explore}).
+The primary metric is exact match (EM) after removing leading and trailing whitespace. For the 8B set we compare after NFC (\emph{NFC EM}), because a model whose tokenizer applies NFC cannot read or write a non-NFC string; NFC changes no T1 text. The 1B and 7B sets use strict EM. Secondary metrics are \emph{normalized EM} (NFKC, invisible characters removed, case folded, whitespace collapsed), \emph{contains} (the gold appears in the answer), and the gold answer's cost in bits per byte under forced decoding (Appendix~\ref{app:explore}).
 
 \paragraph{Measures and tests.}
 For a noise type, the \emph{difference-in-differences} of parent $P$ and final model $F$ over the same items is
@@ -208,18 +208,18 @@ For a noise type, the \emph{difference-in-differences} of parent $P$ and final m
 so a positive DiD means that the byte model loses less. Because the Stage-1 models are much weaker on clean items, contrasts with Stage~1 use \emph{conditional retention}: on the items that both models answer correctly when clean, the difference of their noisy EM. This measure favours the more reliable model, whose clean successes are less often due to chance; the context control \noise{punct\_insert} measures this bias. Each estimate has a 95\% percentile interval from a paired bootstrap over items \citep[10,000 resamples;][]{efron1993bootstrap,koehn2004significance} and a two-sided bootstrap $p$-value. We apply the Holm correction \citep{holm1979simple} within each test family: A (final $-$ parent DiD), B (Stage~1 $-$ parent retention) and C (final $-$ Stage~1 retention), one test per noise type \citep{dror2018hitchhiker}. Error control is per family; we do not correct across families or runs.
 
 \paragraph{Preregistration.}
-Before each main run we froze the predictions, test families, item ranges and configuration in a git tag \citep{nosek2018preregistration,vanmiltenburg2021preregistering}, with the analysis script in the tag or committed before the run. Predicted directions came from 100-item pilots (1B) or from the significant 1B results (8B). The six runs are T1, T2 and canonical mode at 1B; T1 and T2 at 8B; T1 with noisy shots at 1B; and canonical mode at 8B. Appendix~\ref{app:deviations} lists all deviations from the preregistrations; none changes a confirmatory verdict. Analyses that we planned after seeing the results are marked \emph{exploratory}; they use the same records and bootstrap (\texttt{scripts/exploratory.py}; Appendix~\ref{app:explore}).
+Before each main run we froze the predictions, test families, item ranges and configuration in a git tag \citep{nosek2018preregistration,vanmiltenburg2021preregistering}, with the analysis script in the tag or committed before the run. Predicted directions came from 100-item pilots (1B) or from the significant 1B results (7B and 8B). The seven runs are T1, T2 and canonical mode at 1B; T1 and T2 at 8B; T1 with noisy shots at 1B; canonical mode at 8B; and T1 and T2 at 7B. Appendix~\ref{app:deviations} lists all deviations from the preregistrations; none changes a confirmatory verdict. Analyses that we planned after seeing the results are marked \emph{exploratory}; they use the same records and bootstrap (\texttt{scripts/exploratory.py}, \texttt{scripts/exploratory\_7b.py}; Appendix~\ref{app:explore}).
 
 \section{Results}
 \label{sec:results}
 
 \paragraph{Clean accuracy.}
-The parents and the final models copy well when the text is clean (EM 0.86--1.00; Table~\ref{tab:clean} in Appendix~\ref{app:tables}); both Stage-1 models are weaker, in particular Bolmo-1B-Stage1 on identifiers (0.582). The 8B models are close to the ceiling.
+The parents and the final models copy well when the text is clean (EM 0.86--1.00; Table~\ref{tab:clean} in Appendix~\ref{app:tables}); all Stage-1 models are weaker, in particular on identifiers (Bolmo-1B-Stage1 0.582, Bolmo-7B-Stage1 0.372). The 7B and 8B parents are close to the ceiling. Bolmo-7B is 0.07 below its parent on identifiers (0.926 against 0.994); Bwen-8B is 0.007 below.
 
 \begin{figure*}[t]
 \centering
 \includegraphics[width=\textwidth]{figures/effects.pdf}
-\caption{All preregistered contrasts, 1B (blue) and 8B (orange): estimate and 95\% bootstrap interval (not corrected for multiple tests); filled markers: Holm-corrected $p<0.05$ within the family. Positive: the second model of the contrast is more robust. (a) DiD, final $-$ parent. (b) Conditional retention, Stage~1 $-$ parent. (c) Conditional retention, final $-$ Stage~1. $^\dagger$Invisible to the 8B set after NFC, so not tested at 8B. Numbers: Appendix~\ref{app:tables}.}
+\caption{All preregistered contrasts, 1B (blue), 7B (green) and 8B (orange): estimate and 95\% bootstrap interval (not corrected for multiple tests); filled markers: Holm-corrected $p<0.05$ within the family. Positive: the second model of the contrast is more robust. (a) DiD, final $-$ parent. (b) Conditional retention, Stage~1 $-$ parent. (c) Conditional retention, final $-$ Stage~1. $^\dagger$Invisible to the 8B set after NFC, so not tested at 8B. Numbers: Appendix~\ref{app:tables}.}
 \label{fig:effects}
 \end{figure*}
 
@@ -283,9 +283,18 @@ T2, 8B & byte adv.\ (\noise{joiner}) & A & no (opp.)$^{b,c}$ \\
  & interface hurts & B & 1 of 2 \\
  & training helps & C & 1 of 2 \\
 RQ2, 8B & advantage smaller (P2) & -- & no \\
+\midrule
+T1, 7B & byte advantage & A & 2 of 5$^d$ \\
+ & repeat disadvantage & A & yes \\
+ & interface hurts & B & 6 of 9 \\
+ & training helps & C & 7 of 9 \\
+T2, 7B & byte adv.\ (\noise{joiner}) & A & no \\
+ & nukta disadvantage & A & yes \\
+ & interface hurts & B & 2 of 3 \\
+ & training helps & C & 1 of 3$^c$ \\
 \bottomrule
 \end{tabular}
-\caption{Preregistered predictions and results (Holm $p<0.05$ in the predicted direction; ``opp.'': in the opposite direction). $^a$\noise{space\_delete} not testable: no retained item changed. $^b$Only \noise{antspeak} and \noise{homoglyph} left room for a DiD above 0.04. $^c$Not significant with draws clustered by word.}
+\caption{Preregistered predictions and results (Holm $p<0.05$ in the predicted direction; ``opp.'': in the opposite direction). $^a$\noise{space\_delete} not testable: no retained item changed. $^b$Only \noise{antspeak} and \noise{homoglyph} left room for a DiD above 0.04. $^c$Not significant with draws clustered by word. $^d$\noise{antspeak} is not significant with clusters; on the items that both models copy correctly when clean, only \noise{homoglyph} keeps an advantage (exploratory).}
 \label{tab:verdicts}
 \end{table}
 
@@ -294,10 +303,21 @@ One large effect appears that the 1B run did not show: under \noise{zero\_width}
 \paragraph{Noisy shots at 8B.}
 A preregistered run with the items and shots of the 1B canonical run tests the other side. We predicted a negative RQ2 contrast, as at 1B, but it is \negv0.002 [\negv0.013, \pos0.009], so the prediction is not supported; only \noise{homoglyph} differs (\negv0.059, Holm $p=0.005$), which also has the largest contrast at 1B (Figure~\ref{fig:shots}b). Figure~\ref{fig:shots}c shows the reason: both 8B models do what the shots show. In copy mode they write noisy identifiers as written (0.99); in canonical mode they write the clean form (0.88 and 0.85; 1B: 0.30 and 0.26). The large \noise{zero\_width} effect also goes away: noisy EM is 1.000 and 0.991 (DiD \negv0.005 [\negv0.015, \pos0.005]; other items than the main run).
 
+\subsection{Replication at 7B}
+\label{sec:7b}
+
+Bolmo-7B is close to Bwen-8B in size, and its parent, Olmo~3 7B, comes from the same developer as the parent of Bolmo-1B. Its predictions were again the significant 1B results; all six Devanagari noise types are testable. Two of the five predicted advantages are significant (Table~\ref{tab:verdicts}; Figure~\ref{fig:effects}, green): \noise{antspeak} (\pos0.072 [\pos0.043, \pos0.102]) and \noise{homoglyph} (\pos0.112 [\pos0.075, \pos0.151]). \noise{random\_case}, \noise{separator\_swap} and \noise{punct\_insert} are not. \noise{space\_insert} (\pos0.095) and \noise{zero\_width} (\pos0.077) are significant without a predicted direction. With a bootstrap over templates, \noise{antspeak} and \noise{zero\_width} are no longer significant. The disadvantages replicate, also with clusters: \noise{repeat} (\negv0.170 [\negv0.201, \negv0.139]) and \noise{nukta\_precompose} (\negv0.361 [\negv0.446, \negv0.277]), which could not be tested at 8B. On Devanagari spans the byte model is not better under \noise{joiner\_insert} (\negv0.035) and is worse under \noise{zero\_width} (\negv0.105, no predicted direction).
+
+Unlike Bwen-8B, Bolmo-7B is clearly less accurate than its parent on clean identifiers, and an item that a model already misses when clean cannot lose accuracy under noise. On the items that both models copy correctly when clean (exploratory; Table~\ref{tab:seven} in Appendix~\ref{app:explore}), only \noise{homoglyph} keeps an advantage (\pos0.081 [\pos0.043, \pos0.118]). \noise{antspeak} (\pos0.024), \noise{space\_insert} (\pos0.018) and \noise{zero\_width} (\negv0.015) do not, and the byte model is less faithful under \noise{repeat} (\negv0.186), \noise{random\_case} (\negv0.050) and \noise{drop} (\negv0.022). Part of the homoglyph advantage is again normalization: Olmo~3 7B writes the Latin form of the look-alike letters in 16\% of homoglyph draws, Bolmo-7B in 6\% (Figure~\ref{fig:answers}). On Devanagari spans, all final $-$ parent retention differences are negative or zero.
+
+On identifiers, the interface and training effects follow the 1B pattern (Figure~\ref{fig:effects}b,c): Stage~1 keeps less for six of nine noise types, and Stage~2 recovers this for seven. Bolmo-7B-Stage1 is the weakest copier of all models: in 471 of its 565 errors on clean identifiers the answer is shorter or longer than the gold, with characters dropped or repeated inside long digit strings. On Devanagari spans, Stage~2 does not recover \noise{joiner\_insert} and \noise{zero\_width} (\negv0.021 and \negv0.013), as at 8B and unlike at 1B (\pos0.331 and \pos0.274).
+
+We expected the 7B set to show whether the 1B--8B differences follow size or the parent family. The result is mixed: the copy advantages behave as at 8B, and the errors on combining marks as at 1B. Because the three sets differ in parent, data and size, we compare them only descriptively.
+
 \begin{figure*}[t]
 \centering
 \includegraphics[width=\textwidth]{figures/answers.pdf}
-\caption{What the parent and the final model write for a noisy identifier in copy mode with clean shots: the identifier as written (correct), its clean form (the model removed the noise), or another error. At 8B, most identifier errors of both models are normalizations, except under \noise{repeat}.}
+\caption{What the parent and the final model write for a noisy identifier in copy mode with clean shots: the identifier as written (correct), its clean form (the model removed the noise), or another error. At 8B, most identifier errors of both models are normalizations, except under \noise{repeat}. At 7B the parent normalizes \noise{zero\_width}, \noise{antspeak} and \noise{homoglyph} more often than at 1B.}
 \label{fig:answers}
 \end{figure*}
 
@@ -307,7 +327,7 @@ A preregistered run with the items and shots of the 1B canonical run tests the o
 \subsection{Repeated characters and patch boundaries}
 \label{sec:repeats}
 
-Bolmo-1B's repeat errors are count errors: of its 150 wrong answers in the repeat cell, 57 have the right characters but a run of wrong length, and 19 loop until the output budget ends. The parent makes 22 count-only errors, and in 22 of their 23 runs it writes the run with its clean length; this is again normalization. We traced the 1B models on the 613 repeat items and on 413 clean items with runs, with forced decoding of the gold. This analysis was not preregistered; we wrote eight predictions before the intervention runs, and four of them held for the final model (Appendix~\ref{app:predictions}).
+Bolmo-1B's repeat errors are count errors: of its 150 wrong answers in the repeat cell, 57 have the right characters but a run of wrong length, and 19 loop until the output budget ends. The parent makes 22 count-only errors, and in 22 of their 23 runs it writes the run with its clean length; this is again normalization. We traced the 1B models on the 613 repeat items and on 413 clean items with runs, with forced decoding of the gold. This analysis was not preregistered; we wrote eight predictions before the intervention runs, and four of them held for the final model (Appendix~\ref{app:predictions}). At 7B the errors are of the same kind: 78 of Bolmo-7B's 185 errors in the repeat cell are count errors (parent: 20 of 24 errors). We did not trace the 7B models.
 
 Bolmo's patch boundaries follow the parent's token boundaries at 96.1\% of identifier bytes, as the boundary predictor is trained to do \citep{minixhofer2026retrofitting}. Runs whose input patching differs from the parent's tokens have far more count errors (0.307, 228 runs) than runs with the same patching (0.017, 1,481 runs); within character type and run length the difference is \pos0.195 [\pos0.127, \pos0.265].
 
@@ -316,25 +336,28 @@ To test whether the boundaries cause these errors, we forced the parent's token 
 \subsection{Combining marks next to a nukta}
 \label{sec:marks}
 
-At 1B, both byte models drop the character before a precomposed nukta letter (\cp{0958}--\cp{095F}): a vowel sign or the virama in 226 of 233 cases, and never a letter (Table~\ref{tab:marks}). This pattern explains 40 of the final model's 52 errors under \noise{nukta\_precompose}, against 1 of 16 errors for the parent. It also occurs in clean text: on the 78 clean items whose gold contains a precomposed letter, Bolmo-1B scores 0.603 (other items: 0.882).
+At 1B, both byte models drop the character before a precomposed nukta letter (\cp{0958}--\cp{095F}): a vowel sign or the virama in 226 of 233 cases, and never a letter (Table~\ref{tab:marks}). This pattern explains 40 of the final model's 52 errors under \noise{nukta\_precompose}, against 1 of 16 errors for the parent. It also occurs in clean text: on the 78 clean items whose gold contains a precomposed letter, Bolmo-1B scores 0.603 (other items: 0.882). At 7B the error is the same: a dropped mark directly before the precomposed letter explains 34 of Bolmo-7B's 46 errors under \noise{nukta\_precompose} (Stage~1: 36 of 59) and 15 of its 26 errors on the 78 clean items; Olmo~3 7B never makes it. This also explains the positive \noise{nukta\_decompose} DiDs at 1B and 7B (\pos0.205 and \pos0.231): the noise removes the letter that causes the error, so the byte model is more accurate on the noisy form than on the clean form.
 
-At 8B the tokenizer's NFC decomposes these letters, and the error disappears (NFC EM 1.000 for Bwen-8B on the 78 items). A related error remains, and it explains the opposite \noise{joiner\_insert} result (exploratory): in 19 draws the gold contains a nukta, a virama and the inserted joiner, mostly in \dev{पिज़्ज़ा} (\textit{pizza}). Bwen-8B is correct on 1 of them (parent: 17), and in 17 of its 22 errors in this cell it drops the virama after the nukta. On the other 349 draws the two models are equal (0.989 and 0.986), and with draws clustered by the changed word the DiD is not significant (\negv0.035 [\negv0.101, \pos0.009]). In both sets, the byte models lose a combining mark next to a nukta, at 8B mostly in one word. In UTF-8 all Devanagari characters begin with the same byte, which may make marks hard to place for a byte model \citep{kim2026rightbyte}. NFC normalization of the input avoids the precomposed-nukta error, but it changes the bytes that copy mode must reproduce.
+At 8B the tokenizer's NFC decomposes these letters, and the error disappears (NFC EM 1.000 for Bwen-8B on the 78 items). A related error remains, and it explains the opposite \noise{joiner\_insert} result (exploratory): in 19 draws the gold contains a nukta, a virama and the inserted joiner, mostly in \dev{पिज़्ज़ा} (\textit{pizza}). Bwen-8B is correct on 1 of them (parent: 17), and in 17 of its 22 errors in this cell it drops the virama after the nukta. On the other 349 draws the two models are equal (0.989 and 0.986), and with draws clustered by the changed word the DiD is not significant (\negv0.035 [\negv0.101, \pos0.009]). In all three sets, the byte models lose a combining mark next to a nukta, at 8B mostly in one word. In UTF-8 all Devanagari characters begin with the same byte, which may make marks hard to place for a byte model \citep{kim2026rightbyte}. NFC normalization of the input avoids the precomposed-nukta error, but it changes the bytes that copy mode must reproduce.
 
 \section{Discussion}
 
 \paragraph{A byte interface alone does not bring robustness.}
-The Stage-1 models read the same bytes as the final models, and they are the least robust models in every set. Bolmo-1B is more faithful than its parent only after Stage-2 training, which includes character-level exercises, against a weak parent, and mostly with clean shots. Bwen-8B is more faithful than Qwen3-8B-Base only to zero-width spaces and only with clean shots, although it scores about 20 points above it on CUTE \citep{minixhofer2026retrofitting}. Byte models trained from scratch, such as BLT and TokSuite's ByT5 model, lose little under repeated or invisible characters (\S\ref{sec:related}). Retrofitted models keep their parent's segmentation \citep{kim2026rightbyte}, and with it some of its weak points; distilled byte models show the same pattern \citep{bao2026distilling}. Without a released continued-training control, we cannot separate the training data from the byte interface.
+The Stage-1 models read the same bytes as the final models, and they are the least robust models in every set. Bolmo-1B is more faithful than its parent only after Stage-2 training, which includes character-level exercises, against a weak parent, and mostly with clean shots. Bolmo-7B, with a strong parent from the same developer, keeps only a homoglyph advantage once its lower clean accuracy is taken into account. Bwen-8B is more faithful than Qwen3-8B-Base only to zero-width spaces and only with clean shots. Yet Bolmo-7B and Bwen-8B score about 26 and 20 points above their parents on CUTE \citep{minixhofer2026retrofitting}. Byte models trained from scratch, such as BLT and TokSuite's ByT5 model, lose little under repeated or invisible characters (\S\ref{sec:related}). Retrofitted models keep their parent's segmentation \citep{kim2026rightbyte}, and with it some of its weak points; distilled byte models show the same pattern \citep{bao2026distilling}. Without a released continued-training control, we cannot separate the training data from the byte interface.
+
+\paragraph{The disadvantages generalize; the advantages do not.}
+Across the three sets, the effects that replicate are failures of the byte models: count errors on repeated characters at all three sizes, and dropped combining marks before precomposed nukta letters in both Bolmo sets (at 8B the tokenizer's NFC removes these letters). Both are local copy errors at places where a boundary between units is hard to place: a patch boundary inside a run, or a mark that shares its first UTF-8 byte with the next letter (\S\ref{sec:analysis}). The advantages depend on the shots, on the parent's clean accuracy, and on how often the parent normalizes the noise. A byteified model is therefore not a safe replacement for its parent when identifiers or Devanagari text must be copied exactly.
 
 \paragraph{Copying and normalizing are different skills, and the shots select them.}
 Writing the bytes of the text faithfully helps Bolmo-1B in copy mode and hurts it in canonical mode. The 8B models have both skills, and the shots decide which one they use; the difference between 1B and 8B is much larger than the difference between a byte model and its parent. At 1B, for eight of ten noise types, the shots change the parent's noisy EM more than the byte model differs from it; they remove most of its copy advantage, but not its repeat disadvantage. Robustness claims should state which answer counts as correct, and with which examples. For identifiers in customer messages, both are needed: the clean form for look-up, the written form for quoting.
 
 \section{Conclusion}
 
-In a preregistered study of two byteified triplets, the 1B byte model copied noisy Indian identifiers more faithfully than its parent under some noise types when the shots were clean, but not when they showed the noise, and less faithfully under repeated characters in both designs. At 8B it had none of the predicted advantages, and both models copied or normalized as the shots showed. The Stage-1 checkpoints were less robust than their parents for most noise types. Count errors at patch boundaries and dropped combining marks show where byteification could improve.
+In a preregistered study of three byteified sets, the 1B byte model copied noisy Indian identifiers more faithfully than its parent under some noise types when the shots were clean, but not when they showed the noise. At 7B only a homoglyph advantage remained on the items that both models copied correctly when clean, and at 8B no predicted advantage replicated; both 8B models copied or normalized as the shots showed. The disadvantages replicated: the byte models copied repeated characters less faithfully at all three sizes, and both Bolmo models dropped combining marks before precomposed nukta letters. The Stage-1 checkpoints were less robust than their parents for most noise types. Count errors at patch boundaries and dropped combining marks show where byteification could improve.
 
 \section*{Limitations}
 
-We evaluate two model sets, both base models, with one instruction, two shot designs with one set of shots per item, and greedy decoding; the copy results depend on the shots (\S\ref{sec:results}). Canonical mode at 8B ran without Stage~1 and without \noise{antspeak}, \noise{drop} and \noise{repeat}. The 1B and 8B sets differ in parent family, tokenizer (only Qwen applies NFC) and possibly Stage-2 data, so the 1B--8B differences are not an effect of size alone. No contrast isolates the byte interface: Stage~1 is trained to imitate the parent, Stage~2 also trains the interface, and the final $-$ parent contrast includes 39.3B tokens of training that the parent did not see; the continued-training control of the byteification paper is not public. The identifiers and the noise are synthetic, with one rate per noise type; T2 oversamples rare Devanagari features, so its results are for this item set, not for a random sample of MASSIVE. Items share carrier templates and words, and a cluster bootstrap changes some verdicts (Appendix~\ref{app:explore}). Some cells are small (\noise{space\_delete}: 108 items; nukta cells: 78--119; the 8B joiner effect rests on 19 draws), and several 8B cells are close to the ceiling. The 8B models ran in float16 on T4 GPUs instead of the released bfloat16; in a smoke test both gave the same answers on 25 of 25 prompts per model. The patch-boundary analysis is at 1B only, uses forced decoding and was not preregistered, and the analyses of \S\ref{sec:marks} are exploratory. We do not analyse Hinglish separately, and we do not evaluate natural spelling variation, human-written noise or latency.
+We evaluate three model sets, all base models, with one instruction, two shot designs with one set of shots per item, and greedy decoding; the copy results depend on the shots (\S\ref{sec:results}). Canonical mode at 8B ran without Stage~1 and without \noise{antspeak}, \noise{drop} and \noise{repeat}, and at 7B we ran only copy mode with clean shots. The three sets differ in parent, tokenizer (only Qwen applies NFC), size and possibly Stage-2 data, so the differences between them are not an effect of size alone. No contrast isolates the byte interface: Stage~1 is trained to imitate the parent, Stage~2 also trains the interface, and the final $-$ parent contrast includes 39.3B tokens of training that the parent did not see; the continued-training control of the byteification paper is not public. The identifiers and the noise are synthetic, with one rate per noise type; T2 oversamples rare Devanagari features, so its results are for this item set, not for a random sample of MASSIVE. Items share carrier templates and words, and a cluster bootstrap changes some verdicts (Appendix~\ref{app:explore}). Some cells are small (\noise{space\_delete}: 108 items; nukta cells: 78--119; the 8B joiner effect rests on 19 draws), and several 8B cells are close to the ceiling. The 7B and 8B models ran in float16 on T4 GPUs instead of the released bfloat16. At 8B both gave the same answers on 25 of 25 prompts per model; at 7B the byte models' answers differed on 2 and 4 of 20 prompts, and float32 did not fit, so we cannot show that float16 gives the float32 answers (it had no overflow and was deterministic; Appendix~\ref{app:models}). The patch-boundary analysis is at 1B only, uses forced decoding and was not preregistered, and the analyses of \S\ref{sec:marks} and the 7B retention check are exploratory. We do not analyse Hinglish separately, and we do not evaluate natural spelling variation, human-written noise or latency.
 
 \section*{Ethics Statement}
 
@@ -398,13 +421,20 @@ final & \texttt{allenai/Bolmo-1B} & \texttt{452690a8cfab1dd1ec27b74f2667632f17a2
 parent & \texttt{Qwen/Qwen3-8B-Base} & \texttt{49e3418fbbbca6ecbdf9608b4d22e5a407081db4} \\
 Stage 1 & \texttt{allenai/Bwen-8B-Stage1} & \texttt{854da622962867062be79bc750172cd0a3f6c2a8} \\
 final & \texttt{allenai/Bwen-8B} & \texttt{b2644f7827c21c3276d70cb82e6558aa03b9670e} \\
+\midrule
+parent & \texttt{allenai/Olmo-3-1025-7B} & \texttt{a81bae42db3975be1671e27b9c9a56da1a9f980f} \\
+Stage 1 & \texttt{allenai/Bolmo-7B-Stage1} & \texttt{36da45293c742c597728e2d0f3498ac10667188b} \\
+final & \texttt{allenai/Bolmo-7B} & \texttt{11586e083d5f02977045893f3a0f38e41fba1d0a} \\
 \bottomrule
 \end{tabular}
 \caption{Model checkpoints and pinned revisions.}
 \label{tab:models}
 \end{table*}
 
-All runs used free Kaggle notebooks with two NVIDIA T4 GPUs. Each run rebuilt the data from the code and printed its SHA-256; the 8B and noisy-shot kernels stopped on a mismatch, and for the other 1B runs we compared the hash after the run. All hashes match the preregistered ones. The noisy-shot run compares with an earlier run, so each model first ran 148 prompts again with clean shots: all 444 outputs equal the earlier run, although the Kaggle image had changed its torch build. Run times of the main runs: T1 at 1B 4.2~h, canonical mode 3.5~h, T2 at 1B 3.45~h, the 8B runs 22.7~h in five kernels, T1 with noisy shots 2.9~h, and canonical mode at 8B 9.8~h in two kernels. Each pilot, smoke test and mechanism run took between 25 and 80 minutes; all runs together used fewer than 65 GPU-session hours. The 33~GB float32 download of a byteified 8B model filled the Kaggle disk, so each model is loaded one checkpoint shard at a time and each shard file is deleted after use. In float16, the mLSTM layers of the byte models overflow (a gate pre-activation of $-100{,}000$ at the sequence start becomes $-\infty$), so these layers compute in float32.
+All runs used free Kaggle notebooks with two NVIDIA T4 GPUs. Each run rebuilt the data from the code and printed its SHA-256; the 7B, 8B and noisy-shot kernels stopped on a mismatch, and for the other 1B runs we compared the hash after the run. All hashes match the preregistered ones. The noisy-shot run compares with an earlier run, so each model first ran 148 prompts again with clean shots: all 444 outputs equal the earlier run, although the Kaggle image had changed its torch build. Run times of the main runs: T1 at 1B 4.2~h, canonical mode 3.5~h, T2 at 1B 3.45~h, the 8B runs 22.7~h in five kernels, T1 with noisy shots 2.9~h, canonical mode at 8B 9.8~h in two kernels, and the 7B runs 17.0~h in four kernels. Each pilot, smoke test and mechanism run took between 25 and 80 minutes; all runs together used fewer than 85 GPU-session hours. The 33~GB float32 download of a byteified 8B model filled the Kaggle disk, so each model is loaded one checkpoint shard at a time and each shard file is deleted after use. In float16, the mLSTM layers of the byte models overflow (a gate pre-activation of $-100{,}000$ at the sequence start becomes $-\infty$), so these layers compute in float32.
+
+\paragraph{Precision at 7B.}
+In a smoke test on pilot items, float16 and bfloat16 gave the same answers on 20 of 20 prompts for Olmo~3 7B, but on 16 of 20 for Bolmo-7B-Stage1 and 18 of 20 for Bolmo-7B, mostly on the longest prompt. A float32 reference does not fit: the weights alone take 15.2 and 15.4 of 15.6~GB per GPU. In float16, no layer output of the byte models contained an infinite or NaN value on 72 pilot prompts (largest absolute activation: 684 for Stage~1, 201 for the final model; the float16 limit is 65,504), and a second run gave the same answers and gold losses. We therefore used float16, which has more precision than bfloat16 and took less than half the time. At 1B, float16 and float32 gave the same answers on 42 of 42 prompts.
 
 \paragraph{Input length.}
 Noise lengthens the subword input more than the byte input: under \noise{antspeak}, identifier contexts grow by a factor of 1.18 in bytes but 1.73 in OLMo-2 tokens (Qwen3: 1.37). A clean T1 context has 3.05 bytes per OLMo-2 token and 2.38 per Qwen3 token; a T2 context 2.56 and 2.76. We do not report speed: our T4 times are not representative of the byteified models' optimized kernels.
@@ -423,7 +453,7 @@ Model & Role & T1 & T2 & T2 strict \\
 \tablerows{tables/clean.tex}
 \bottomrule
 \end{tabular}
-\caption{Exact match on the 900 clean items of each task (1B: strict EM; 8B: NFC EM). For 8B, strict EM on T2 is lower because the models write the NFC form of 78 golds with precomposed nukta letters.}
+\caption{Exact match on the 900 clean items of each task (1B and 7B: strict EM; 8B: NFC EM). For 8B, strict EM on T2 is lower because the models write the NFC form of 78 golds with precomposed nukta letters.}
 \label{tab:clean}
 \end{table}
 
@@ -450,6 +480,25 @@ Noise type & A: final $-$ parent & B: Stage 1 $-$ parent & C: final $-$ Stage 1 
 \label{tab:all}
 \end{table*}
 
+\begin{table*}[t]
+\centering
+\footnotesize
+\setlength{\tabcolsep}{8pt}
+\begin{tabular}{@{}lccc@{}}
+\toprule
+Noise type & A: final $-$ parent & B: Stage 1 $-$ parent & C: final $-$ Stage 1 \\
+\midrule
+\multicolumn{4}{@{}l}{\textit{T1 identifiers}} \\
+\tablerows{tables/effects7b_t1.tex}
+\midrule
+\multicolumn{4}{@{}l}{\textit{T2 Devanagari}} \\
+\tablerows{tables/effects7b_t2.tex}
+\bottomrule
+\end{tabular}
+\caption{All confirmatory estimates of the Bolmo-7B set (strict EM), with 95\% bootstrap intervals. $^{*}$Holm-corrected $p<0.05$ within the family. \noise{space\_delete} in families B and C: 26 items.}
+\label{tab:all7b}
+\end{table*}
+
 \section{Deviations from the Preregistrations}
 \label{app:deviations}
 
@@ -458,7 +507,8 @@ Noise type & A: final $-$ parent & B: Stage 1 $-$ parent & C: final $-$ Stage 1 
 \item T1 at 1B: in the secondary canonical-mode condition of the preregistration (clean shots, 300 items), all models were at or near zero for the noise types that change the identifier. For RQ2 we report a separate preregistered design instead (\S\ref{sec:canonical}).
 \item Canonical mode: the frozen script takes the items in the order of a Python set, so its bootstrap depends on the hash seed of the process (primary contrast: $p$ from $<$0.0001 to 0.0006; interval ends change by at most 0.001). We report the values with a fixed item order; no verdict changes.
 \item 8B: the metric (NFC EM) was chosen after the smoke test, which ran 15 items of the main range (\texttt{t1-00100}--\texttt{t1-00104}, \texttt{t2-00100}--\texttt{t2-00109}). Without these items no verdict changes; the largest change of an estimate is 0.002.
-\item 8B: we did not predict a direction for \noise{space\_delete}, although its 1B DiD was significant, because an analysis of the 1B run had shown that the 1B effect came from errors on clean items.
+\item 8B: we did not predict a direction for \noise{space\_delete}, although its 1B DiD was significant, because an analysis of the 1B run had shown that the 1B effect came from errors on clean items. The 7B preregistration does the same.
+\item 7B: no deviations. The smoke and precision tests used only pilot items (T1 items 0--4, T2 items 0--9).
 \end{itemize}
 
 \section{Exploratory Reanalyses}
@@ -485,6 +535,29 @@ Noise type & Noisy shots & B adj. & C adj. & Same items & Cluster $p$ & BPB & Sa
 \end{tabular}
 \caption{Exploratory reanalyses. \emph{Noisy shots}: DiD final $-$ parent in the preregistered noisy-shot run (the same items; secondary). \emph{B adj.}, \emph{C adj.}: conditional retention minus the same measure under \noise{punct\_insert} on the same items. \emph{Same items}: retention difference final $-$ parent on the items that all three models answer correctly when clean; on these items A $=$ B $+$ C. \emph{Cluster $p$}: Holm-corrected $p$ of the confirmatory DiD with a bootstrap over clusters (T1: the 37 carrier templates; T2: the word that the noise changed). \emph{BPB}: parent increase $-$ final increase in the gold's bits per byte from clean to noisy ($>0$: the byte model is less affected). \emph{Room}: the largest possible DiD, given the parent's loss. $^{*}$Holm $p<0.05$ (B adj., C adj.) or a 95\% interval without 0 (other estimates). --: no noisy-shot run, or no adjustment (\noise{space\_delete}: not testable; the control itself). n/t: not tested (invisible after NFC).}
 \label{tab:explore}
+\end{table*}
+
+Table~\ref{tab:seven} gives the exploratory checks of the 7B runs (\texttt{scripts/exploratory\_7b.py}). Because Bolmo-7B-Stage1 answers only 37\% of the clean identifiers correctly, the set of items that all three models answer correctly is small; we therefore also report the final $-$ parent retention on the items that only these two models answer correctly when clean.
+
+\begin{table*}[t]
+\centering
+\footnotesize
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}lccccc@{}}
+\toprule
+ & \multicolumn{2}{c}{Parent and final correct when clean} & \multicolumn{2}{c}{All three correct when clean} & \\
+\cmidrule(lr){2-3}\cmidrule(lr){4-5}
+Noise type & Final $-$ parent retention & n & Final $-$ parent retention & n & Cluster $p$ (A) \\
+\midrule
+\multicolumn{6}{@{}l}{\textit{T1 identifiers}} \\
+\tablerows{tables/seven_t1.tex}
+\midrule
+\multicolumn{6}{@{}l}{\textit{T2 Devanagari}} \\
+\tablerows{tables/seven_t2.tex}
+\bottomrule
+\end{tabular}
+\caption{Exploratory checks of the Bolmo-7B set (strict EM). Retention difference final $-$ parent with 95\% bootstrap interval on two item sets; $^{*}$Holm $p<0.05$ within the task. \emph{Cluster $p$}: Holm-corrected $p$ of the confirmatory DiD with a bootstrap over clusters (T1: carrier templates; T2: the changed word).}
+\label{tab:seven}
 \end{table*}
 
 \section{Repeat Mechanism}
@@ -524,7 +597,7 @@ The forced output boundaries come from the gold and can show where a run ends; b
 \section{Combining-Mark Errors}
 \label{app:marks}
 
-\begin{table}[H]
+\begin{table}[t]
 \centering
 \small
 \setlength{\tabcolsep}{4pt}
@@ -535,10 +608,11 @@ Set & Gold & Answer & Dropped & Final \\
 1B & \dev{सा^^^^095e} & \dev{स^^^^095e} & \dev{ा} (vowel AA) & \multirow{3}{*}{40 of 52} \\
 1B & \dev{डॉल्^^^^095eिन} & \dev{डॉल^^^^095eिन} & \dev{्} (virama) & \\
 1B & \dev{पि^^^^095b्^^^^095bा} & \dev{प^^^^095b^^^^095bा} & \dev{ि} and \dev{्} & \\
+7B & \dev{सा^^^^095dे} & \dev{स^^^^095dे} & \dev{ा} (vowel AA) & 34 of 46 \\
 8B & \dev{पिज^^^^093c्^^^^200dज^^^^093cा} & \dev{पिज^^^^093c^^^^200dज^^^^093cा} & \dev{्} (virama) & 17 of 22 \\
 \bottomrule
 \end{tabular}
-\caption{Examples of combining-mark errors of the byte models. The OLMo-2 tokenizer has no single token for a precomposed nukta letter (it splits each into byte tokens), yet the parent copies them correctly. 1B: under \noise{nukta\_precompose}, before a precomposed nukta letter. 8B (exploratory): under \noise{joiner\_insert}; the gold has nukta, virama and ZWJ in sequence. Last column: the final model's errors in the cell that show this pattern.}
+\caption{Examples of combining-mark errors of the byte models. The OLMo-2 tokenizer has no single token for a precomposed nukta letter (it splits each into byte tokens), yet the parent copies them correctly. 1B and 7B: under \noise{nukta\_precompose}, before a precomposed nukta letter. 8B (exploratory): under \noise{joiner\_insert}; the gold has nukta, virama and ZWJ in sequence. Last column: the final model's errors in the cell that show this pattern.}
 \label{tab:marks}
 \end{table}
 
