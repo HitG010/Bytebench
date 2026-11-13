@@ -108,6 +108,9 @@ then drop or change digits. The first wrong digit is mostly at a multiple of 3, 
 | Bolmo-7B-Stage1 | 180 | 9 (137 answers) |
 | Bolmo-7B | 124 | 12 (104 answers) |
 
+Both OLMo tokenizers split every plain digit string of the probe into tokens of three digits from the left (for
+example 18 digits: six tokens; checked on the 300 main strings). Qwen3 gives one token per digit. Thus the first
+wrong digit of a Bolmo model is mostly the first digit of the fourth, fifth or sixth parent token.
 Bolmo-7B-Stage1 mostly gives the first 9 and the last 3 digits (for example `888374822449811282` → `888374822282`).
 
 ## 5. 8B probe

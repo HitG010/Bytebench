@@ -507,7 +507,7 @@ def fig_probe(data: dict, out: Path) -> None:
                Line2D([], [], color=INK, linewidth=0.9, linestyle=":", marker="o", markersize=2.2, label="Stage 1"),
                Line2D([], [], color=INK, linewidth=0.9, linestyle="--", marker="o", markersize=2.4, markerfacecolor="white",
                       label="final, with hyphens")]
-    fig.legend(handles=handles, loc="upper center", bbox_to_anchor=(0.53, 1.22), ncol=2, frameon=False, handlelength=2.0,
+    fig.legend(handles=handles, loc="upper center", bbox_to_anchor=(0.53, 1.27), ncol=2, frameon=False, handlelength=2.0,
                columnspacing=1.2)
     fig.savefig(out)
     plt.close(fig)
@@ -640,6 +640,42 @@ def table_segmentation(seg: dict, out: Path) -> None:
     (out / "digits.tex").write_text("\n".join(full).rstrip() + "\n")
 
 
+def table_probe(probe: dict, out: Path) -> None:
+    """String probe (docs/preregistration_digits.md).
+
+    probe.tex (appendix): exact match per format and length, for the three models of each set.
+    probe_tests.tex (appendix): the six primary tests and the equivalence test.
+    """
+    sizes = [s for s in ("1B", "7B", "8B") if s in probe["accuracy"]]
+    label = {"digits": "Digits", "grouped": "With hyphens", "letters": "Letters"}
+    lines = []
+    for fmt in ("digits", "grouped", "letters"):
+        lengths = sorted(probe["accuracy"][sizes[0]][fmt], key=int)
+        for n in lengths:
+            cells = [f"{probe['accuracy'][s][fmt][n][role]:.3f}" if role in probe["accuracy"][s][fmt][n] else "--"
+                     for s in sizes for role in ("parent", "stage1", "final")]
+            lines.append(f"{label[fmt] if n == lengths[0] else ''} & {n} & " + " & ".join(cells) + " \\\\")
+        lines.append("" if fmt == "letters" else "\\midrule")
+    (out / "probe.tex").write_text("\n".join(lines).rstrip() + "\n")
+
+    name = {"1B": "Bolmo-1B", "7B": "Bolmo-7B", "8B": "Bwen-8B"}
+    text = {"H1": ("7B", "final $-$ parent", "$<0$"), "H2": ("1B", "final $-$ parent", "$<0$"),
+            "H3": ("7B", "hyphens $-$ plain", "$>0$"), "H4": ("1B", "hyphens $-$ plain", "$>0$"),
+            "H5": ("7B", "set $-$ Bwen-8B set", "$<0$"), "H6": ("1B", "set $-$ Bwen-8B set", "$<0$")}
+    lines = []
+    for h, (size, contrast, pred) in text.items():
+        if h in probe["tests"]:
+            v, lo, hi, _, holm_p, verdict = probe["tests"][h]
+            p_text = "$<$0.0001" if holm_p < 0.0001 else f"{holm_p:.3g}"
+            lines.append(f"{h} & {name[size]} & {contrast} & {pred} & {_num(v)} [{_num(lo)}, {_num(hi)}] & {p_text} & "
+                         f"{verdict} \\\\")
+    if probe.get("equivalence"):
+        v, lo, hi, _, ok = probe["equivalence"]
+        lines.append(f"H7 & Bwen-8B & final $-$ parent & in $\\pm$0.05 & {_num(v)} [{_num(lo)}, {_num(hi)}] & -- & "
+                     f"{'supported' if ok else 'not supported'} \\\\")
+    (out / "probe_tests.tex").write_text("\n".join(lines) + "\n")
+
+
 def table_language(seg: dict, out: Path) -> None:
     """Family-A DiD for the English and the Hinglish carrier sentences (T1), per set; star: 95% interval without 0."""
     lines = []
@@ -701,6 +737,8 @@ def main() -> None:
     table_clean(data["effects"], tables)
     table_segmentation(seg, tables)
     table_language(seg, tables)
+    if data.get("probe"):
+        table_probe(data["probe"], tables)
     expl = json.loads(Path(args.exploratory).read_text())
     for task in ("t1", "t2"):
         table_effects(data["effects"], task, tables)
