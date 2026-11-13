@@ -23,9 +23,16 @@ INSTRUCTIONS_MARKED = {
 ANSWER_PREFIX = "Answer:"
 
 
+def shot_group(ex: Example) -> tuple[str, str]:
+    """Items that can be shots for each other: the same slot and, if set, the same ``meta["shot_group"]``
+    (e.g. the string format of the string probe)."""
+    return ex.slot, ex.meta.get("shot_group", "")
+
+
 def select_shots(pool: Sequence[Example], ex: Example, k: int, seed: int) -> list[Example]:
-    """Pick ``k`` clean shots with the same slot as ``ex`` (never ``ex`` itself), fixed per (item, seed)."""
-    candidates = [s for s in pool if s.slot == ex.slot and s.id != ex.id]
+    """Pick ``k`` clean shots of the same shot group as ``ex`` (never ``ex`` itself), fixed per (item, seed)."""
+    group = shot_group(ex)
+    candidates = [s for s in pool if shot_group(s) == group and s.id != ex.id]
     if len(candidates) < k:
         raise ValueError(f"only {len(candidates)} shots available for slot {ex.slot!r}, need {k}")
     rng = random.Random(f"shots|{ex.id}|{seed}")

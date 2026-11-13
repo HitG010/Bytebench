@@ -142,7 +142,12 @@ Source: Minixhofer et al., "Retrofitting language models to operate over bytes",
     - [x] Run 2: canonical mode at 8B (`docs/preregistration_canonical_8b.md`, tag `prereg-canonical-8b`; results `docs/main_canonical_8b.md`). The prediction is not supported: −0.002 [−0.013, +0.009]. With noisy shots, both 8B models copy at the ceiling in copy mode and write the clean form in canonical mode.
     - [x] Run 3: the Bolmo-7B triplet (smoke test and dtype check `docs/smoke_7b.md`; `docs/preregistration_7b.md`, tag `prereg-7b`; results `docs/main_7b.md`). The repeat (−0.170) and nukta_precompose (−0.361) disadvantages repeat; 2 of 5 predicted T1 advantages are significant as DiDs, and with retention on the same items only homoglyph is left. Float16 only.
     - [ ] Optional: harder 8B cells, prompt and shot-seed variants.
-  - [ ] Phase C (release): LICENSE, CITATION.cff, dataset card, data on Hugging Face with a Zenodo DOI, README update, pinned environment, preregistration tags on GitHub, anonymous repository for review, `[review]` mode.
+  - [x] Second pre-submission review (13 November 2026). No overlap in a new literature search. Done without GPU: `docs/exploratory_segmentation.md` (digit segmentation of the parent, repeat cell by character kind, final − parent as conditional retention, log-odds scale, English and Hinglish, one Holm correction over all family-A tests, nukta letters in MASSIVE); paper: new title, three findings, Figure 2 with a retention panel, Figure 3b legend, 8 pages of main text, new citations.
+  - [ ] Phase B2 (Kaggle; `docs/preregistration_digits.md`, tag `prereg-digits` before the runs):
+    - [ ] String probe on the three sets (`kaggle/strings/`, kernels `1b`, `7b`, `8b`; `scripts/confirmatory_digits.py`).
+    - [ ] Bfloat16 check of the Bolmo-7B set (kernel `7b-bf16`; `scripts/dtype_check_7b.py`).
+    - [ ] Optional: the Blama-8B set (Llama 3 tokenizer; separates tokenizer from size), prompt and shot-seed variants, three noise rates.
+  - [ ] Phase C (release; done: `LICENSE` (MIT), `docs/dataset_card.md`): CITATION.cff, data on Hugging Face with a Zenodo DOI, README update, pinned environment, preregistration tags on GitHub, anonymous repository for review, `[review]` mode.
 - [ ] Submit to the next suitable venue (section 6.1).
 
 ### Phase 6: Hinglish and long paper

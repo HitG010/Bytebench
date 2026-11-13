@@ -3,6 +3,7 @@
     python scripts/build_data.py
     python scripts/build_data.py --config configs/t1_main.yaml
     python scripts/build_data.py --config configs/t2_pilot.yaml   # needs scripts/fetch_massive.py first
+    python scripts/build_data.py --config configs/strings_main.yaml   # string probe (no noise)
 
 T1 items are generated. T2 items come from ``data.source`` (MASSIVE hi-IN); its SHA-256 must be
 ``data.source_sha256``.
@@ -18,7 +19,7 @@ from pathlib import Path
 
 import yaml
 
-from bytebench.data import generate_identifiers, load_massive_hi
+from bytebench.data import generate_identifiers, generate_strings, load_massive_hi
 from bytebench.perturb import PerturbSpec, perturb_dataset
 from bytebench.schema import save_examples
 
@@ -37,6 +38,8 @@ def main() -> None:
         clean = load_massive_hi(data["source"], data["n_examples"], seed=cfg["seed"],
                                 min_slot=data.get("min_slot", 100), oversample=data.get("oversample", ()),
                                 mark=data.get("mark", False))
+    elif data.get("generator") == "strings":  # string probe: n_per_cell items per (length, format)
+        clean = generate_strings(data["n_per_cell"], seed=cfg["seed"])
     else:
         clean = generate_identifiers(data["n_examples"], seed=cfg["seed"])
     save_examples(data["clean"], clean)

@@ -2,5 +2,6 @@
 
 from .identifiers import generate_identifiers
 from .massive_hi import load_massive_hi
+from .strings import generate_strings
 
-__all__ = ["generate_identifiers", "load_massive_hi"]
+__all__ = ["generate_identifiers", "generate_strings", "load_massive_hi"]

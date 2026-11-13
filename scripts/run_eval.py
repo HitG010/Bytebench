@@ -41,6 +41,11 @@ def main() -> None:
     ap.add_argument("--offset", type=int, default=0, help="skip the first N clean items (e.g. the pilot items)")
     ap.add_argument("--limit", type=int, default=None, help="use at most N clean items after the offset")
     ap.add_argument("--seeds", type=int, nargs="+", default=None, help="use only these perturbation seeds")
+    ap.add_argument("--perturbations", nargs="+", default=None, help="use only the draws of these noise types")
+    ap.add_argument("--only-changed", action="store_true",
+                    help="with --perturbations: use only the clean items that have a draw of these noise types")
+    ap.add_argument("--where", nargs="+", default=None, metavar="KEY=V1,V2",
+                    help="use only the items whose meta value is one of the given values, e.g. format=digits length=14,18")
     ap.add_argument("--modes", nargs="+", default=None, choices=["copy", "canonical"])
     ap.add_argument("--output-dir", default=None, help="default: output_dir from the config")
     ap.add_argument("--prefill-boundaries", choices=["own", "parent"], default="own",
@@ -61,6 +66,18 @@ def main() -> None:
         perturbed = [ex for ex in perturbed if ex.id in keep]
     if args.seeds is not None:
         perturbed = [ex for ex in perturbed if ex.seed in args.seeds]
+    if args.perturbations is not None:
+        perturbed = [ex for ex in perturbed if ex.perturbation in args.perturbations]
+        if args.only_changed:
+            keep = {ex.id for ex in perturbed}
+            clean = [ex for ex in clean if ex.id in keep]
+    for cond in args.where or []:
+        key, _, values = cond.partition("=")
+        allowed = set(values.split(","))
+        clean = [ex for ex in clean if str(ex.meta.get(key)) in allowed]
+        perturbed = [ex for ex in perturbed if str(ex.meta.get(key)) in allowed]
+    if not clean:
+        raise SystemExit("no items left after the filters")
     examples = clean + perturbed
     task = clean[0].task
     dec, prm = cfg["decoding"], cfg["prompt"]

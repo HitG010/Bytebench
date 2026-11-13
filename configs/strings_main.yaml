@@ -1,0 +1,30 @@
+# String probe (digit and letter strings without noise). Preregistration: docs/preregistration_digits.md.
+# FROZEN with the git tag prereg-digits; do not edit.
+# 70 items per (length, format) cell: items tp-00000..tp-00149 (10 per cell) are smoke items,
+# the main run uses tp-00150..tp-01049 (60 per cell; --offset 150).
+
+seed: 13
+triplets: [bolmo1b]
+roles: [parent, stage1, final]
+
+data:
+  generator: strings
+  clean: data/processed/tp_strings.jsonl
+  perturbed: data/processed/tp_strings_perturbed.jsonl   # empty: the probe has no noise
+  n_per_cell: 70
+  seeds: [0]
+
+perturbations: []
+
+prompt:
+  n_shots: 4               # clean shots of the same format (meta.shot_group), any length
+  modes: [copy]
+
+decoding:
+  batch_size: 1
+  stop: "\n"
+  max_new_bytes_factor: 2.0
+  max_new_bytes_extra: 8
+  score_gold: true
+
+output_dir: results/strings_main
