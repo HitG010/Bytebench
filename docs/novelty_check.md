@@ -41,6 +41,22 @@ The script is reproducible: it is the arXiv query list above with `sortBy=submit
 | Dwivedi and Gopalan, ACL 2026 (2026.acl-long.1037) | Intrinsic tokenizer metrics for Hindi and Marathi; grapheme-cluster tokenizer | Tokenizer design, not byte LLM robustness. |
 | Devanagari OCR papers (arXiv 2606.29213, 2609.21595) | Strip ZWJ/ZWNJ and normalize to NFC before scoring | Support our metric choices; OCR task. |
 
+## Second check: 13 November 2026
+
+**Still no overlap.** Method: the arXiv API (7 queries, papers from June 2026), all papers in Semantic Scholar that cite
+the Bolmo preprint (14), the Nature paper (3), TokSuite (11) and Bao et al. (1), and 5 web searches.
+
+| Paper | What it does | Action |
+|---|---|---|
+| Zhang and Tong, "One Byte, One Token" (arXiv 2611.13607, 10 Nov 2026) | Converts a 27B subword model into a pure byte model without patches. CUTE and EXECUTE, no noise tests. | Cited (related work). |
+| Schaeffer and Koyejo, "Tokenizer Myths and Where To Find Them" (arXiv 2611.04215) | Bits per byte is not neutral to the tokenizer. | A caution for our BPB column (appendix only). Not cited yet. |
+| Zhao et al., MulTypo (arXiv 2510.09536); Aliakbarzadeh et al. (arXiv 2501.08322) | Typo robustness of subword LLMs in several languages. | Cited. |
+| van der Goot, Findings of ACL 2026 | Tokenizer designs are very similar; normalization only when it helps. | Cited. |
+| Koutsiaris (arXiv 2608.28151) | A preregistered negative result on nested byte-level vocabularies. | Cited (preregistration). |
+| Tang et al., pixel-based LMs (arXiv 2610.24290) | Pixel models lose less under typos but are hard to adapt. | Not cited (other input type). |
+
+Risk: the field moves fast (two new byteification papers in 2026). Put a preprint on arXiv early.
+
 ## Effects on the plan
 
 1. **A new optional model pair:** `Aleph-Alpha/llama-3_1-8b-tfree-hat-base` against `meta-llama/Meta-Llama-3.1-8B`.
