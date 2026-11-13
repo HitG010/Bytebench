@@ -451,6 +451,68 @@ def fig_answers(data: dict, out: Path) -> None:
     plt.close(fig)
 
 
+def probe_data(folder: str, data: str) -> dict:
+    """String probe (docs/preregistration_digits.md): {set: {format: {length: {role: EM}}}}, the primary tests
+    and the equivalence test. Empty if the records are not here."""
+    from confirmatory_digits import METRIC, TASK, equivalence, primary, tables, with_meta
+    from confirmatory_digits import SETS as PROBE_SETS
+
+    if not (Path(folder) / TASK).exists() or not Path(data).exists():
+        return {}
+    rows = with_meta(load(Path(folder) / TASK), Path(data))
+    em, item = tables(rows)
+    cells: dict = {}
+    for r in rows:
+        cells.setdefault(PROBE_SETS[r["triplet"]][0], {}).setdefault(r["format"], {}).setdefault(
+            str(r["length"]), {}).setdefault(r["role"], []).append(float(r[METRIC]))
+    acc = {size: {fmt: {n: {role: float(np.mean(v)) for role, v in d.items()} for n, d in by.items()}
+                  for fmt, by in fmts.items()} for size, fmts in cells.items()}
+    tests = {h["name"]: [h["est"].value, h["est"].lo, h["est"].hi, h["est"].n, h["holm"], h["verdict"]]
+             for h in primary(em, item)}
+    eq = equivalence(em, item)
+    return {"accuracy": acc, "tests": tests,
+            "equivalence": None if eq is None else [eq[0].value, eq[0].lo, eq[0].hi, eq[0].n, eq[1]]}
+
+
+def fig_probe(data: dict, out: Path) -> None:
+    """Exact match on plain digit strings by length: parent, Stage 1 and final model of each set; the final
+    model also on the same digits with separators."""
+    sizes = [s for s in ("1B", "7B", "8B") if s in data["accuracy"]]
+    fig, axes = plt.subplots(1, len(sizes), figsize=(3.03, 1.55), sharey=True, gridspec_kw={"wspace": 0.12}, squeeze=False)
+    for k, (ax, size) in enumerate(zip(axes[0], sizes)):
+        ax.spines[["top", "right"]].set_visible(False)
+        ax.grid(axis="y", color=GRID, linewidth=0.5)
+        ax.set_axisbelow(True)
+        acc = data["accuracy"][size]
+        lengths = sorted(acc["digits"], key=int)
+        x = [int(n) for n in lengths]
+
+        def line(fmt, role, **kw):
+            if all(role in acc[fmt][n] for n in lengths):
+                ax.plot(x, [acc[fmt][n][role] for n in lengths], **kw)
+
+        line("digits", "parent", color=INK2, linewidth=1.0, marker="o", markersize=2.6, label="parent")
+        line("digits", "stage1", color=SIZE[size], linewidth=0.9, linestyle=":", marker="o", markersize=2.2, label="Stage 1")
+        line("digits", "final", color=SIZE[size], linewidth=1.3, marker=MARKER[size], markersize=3.2, label="final")
+        line("grouped", "final", color=SIZE[size], linewidth=0.9, linestyle="--", marker=MARKER[size], markersize=2.4,
+             markerfacecolor="white", label="final, with hyphens")
+        ax.set_xticks(x)
+        ax.set_ylim(-0.04, 1.04)
+        ax.set_title(f"({'abc'[k]}) {SETS[size].split(' set')[0]}", loc="left")
+        ax.tick_params(axis="both", length=2.5, width=0.6)
+    axes[0][0].set_ylabel("Exact match")
+    axes[0][len(sizes) // 2].set_xlabel("Digits in the string")
+    handles = [Line2D([], [], color=INK2, linewidth=1.0, marker="o", markersize=2.6, label="parent"),
+               Line2D([], [], color=INK, linewidth=1.3, marker="o", markersize=3.2, label="final"),
+               Line2D([], [], color=INK, linewidth=0.9, linestyle=":", marker="o", markersize=2.2, label="Stage 1"),
+               Line2D([], [], color=INK, linewidth=0.9, linestyle="--", marker="o", markersize=2.4, markerfacecolor="white",
+                      label="final, with hyphens")]
+    fig.legend(handles=handles, loc="upper center", bbox_to_anchor=(0.53, 1.22), ncol=2, frameon=False, handlelength=2.0,
+               columnspacing=1.2)
+    fig.savefig(out)
+    plt.close(fig)
+
+
 # --- tables (LaTeX) -----------------------------------------------------------------------------
 
 def _num(x: float) -> str:
@@ -607,6 +669,8 @@ def main() -> None:
                     help="output of scripts/exploratory.py (appendix table)")
     ap.add_argument("--segmentation", default="results/exploratory/segmentation.json",
                     help="output of scripts/exploratory_segmentation.py (Figure 2b, segmentation tables)")
+    ap.add_argument("--probe", default="results/strings_main", help="string probe records (docs/preregistration_digits.md)")
+    ap.add_argument("--probe-data", default="data/processed/tp_strings.jsonl")
     ap.add_argument("--out", default="paper/figures")
     ap.add_argument("--cached", action="store_true", help="plot from figure_data.json; do not compute again")
     args = ap.parse_args()
@@ -620,6 +684,7 @@ def main() -> None:
         data = {"effects": effect_data(args), "canonical": canonical_data(args), "repeat": repeat_data(args),
                 "shots": shots_data(args), "seven": seven_data(args),
                 "rq2": {"1B": rq2_data(args.canonical, "bolmo1b", "em_strict"), "8B": rq2_data(args.canonical_8b, "bwen8b", "em_nfc")}}
+        data["probe"] = probe_data(args.probe, args.probe_data)
         cache.write_text(json.dumps(data, indent=1, ensure_ascii=False) + "\n")
     seg = json.loads(Path(args.segmentation).read_text())
     style()
@@ -628,6 +693,9 @@ def main() -> None:
     with plt.rc_context(COLUMN):  # column-wide figures: a little larger text
         fig_repeat(data["repeat"], out / "repeat.pdf")
     fig_answers(data["effects"], out / "answers.pdf")
+    if data.get("probe"):
+        with plt.rc_context(COLUMN):
+            fig_probe(data["probe"], out / "probe.pdf")
     tables = out.parent / "tables"
     tables.mkdir(exist_ok=True)
     table_clean(data["effects"], tables)
