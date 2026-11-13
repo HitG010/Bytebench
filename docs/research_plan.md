@@ -145,7 +145,7 @@ Source: Minixhofer et al., "Retrofitting language models to operate over bytes",
   - [x] Second pre-submission review (13 November 2026). No overlap in a new literature search. Done without GPU: `docs/exploratory_segmentation.md` (digit segmentation of the parent, repeat cell by character kind, final − parent as conditional retention, log-odds scale, English and Hinglish, one Holm correction over all family-A tests, nukta letters in MASSIVE); paper: new title, three findings, Figure 2 with a retention panel, Figure 3b legend, 8 pages of main text, new citations.
   - [ ] Phase B2 (Kaggle; `docs/preregistration_digits.md`, tag `prereg-digits` before the runs):
     - [ ] String probe on the three sets (`kaggle/strings/`, kernels `1b`, `7b`, `8b`; `scripts/confirmatory_digits.py`).
-    - [ ] Bfloat16 check of the Bolmo-7B set (kernel `7b-bf16`; `scripts/dtype_check_7b.py`).
+    - [x] Bfloat16 check of the Bolmo-7B set (kernel `7b-bf16`; `scripts/dtype_check_7b.py`): the three results hold (`docs/main_digits.md`, section 6).
     - [ ] Optional: the Blama-8B set (Llama 3 tokenizer; separates tokenizer from size), prompt and shot-seed variants, three noise rates.
   - [ ] Phase C (release; done: `LICENSE` (MIT), `docs/dataset_card.md`): CITATION.cff, data on Hugging Face with a Zenodo DOI, README update, pinned environment, preregistration tags on GitHub, anonymous repository for review, `[review]` mode.
 - [ ] Submit to the next suitable venue (section 6.1).

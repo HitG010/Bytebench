@@ -5,8 +5,8 @@ Kaggle account `devyashb`, code build `build-86d4c1e4713d` (the code of the tag)
 `python scripts/confirmatory_digits.py --results results/strings_main` and `python scripts/dtype_check_7b.py`.
 Full tables: `results/strings_main/confirmatory_digits.md` (not in git; the records are not in git).
 
-**Status on 13 November 2026: the 1B and the 7B probe are complete. The 8B probe and the bfloat16 check are not
-complete.** H5, H6 and H7 need the 8B records. The verdicts of H1 to H4 cannot change: each has p < 0.0001
+**Status on 14 November 2026: the 1B and the 7B probe and the bfloat16 check are complete. The 8B probe is not
+complete** (the weekly GPU quota of the Kaggle account was used up; the kernel starts when the quota is back). H5, H6 and H7 need the 8B records. The verdicts of H1 to H4 cannot change: each has p < 0.0001
 (no bootstrap resample with the other sign), and the Holm correction multiplies p by 6 at most.
 
 ## 1. Checks
@@ -119,4 +119,38 @@ Not complete.
 
 ## 6. Bfloat16 check of the Bolmo-7B set
 
-Not complete.
+Kernel `bytebench-strings-7b-bf16`: exit code 0 for the nine jobs on two T4s, 5.23 h; all data hashes as
+preregistered; torch 2.11.0+cu130; pinned revisions, bfloat16 on 2 GPUs. No deviation. The mLSTM layers of the byte
+models compute in float32 in both dtypes. Tables: `results/dtype_7b/dtype_check_7b.md`.
+
+### Answers in float16 and bfloat16 (the same prompts)
+
+| Cell | Model | Prompts | Same answer | EM float16 | EM bfloat16 | Correct in one dtype only |
+|---|---|---|---|---|---|---|
+| T1, clean and repeat | Olmo 3 7B | 406 | 406 | 0.978 | 0.978 | 0 |
+| T1, clean and repeat | Bolmo-7B-Stage1 | 406 | 371 | 0.232 | 0.236 | 4 |
+| T1, clean and repeat | Bolmo-7B | 406 | 392 | 0.800 | 0.808 | 9 |
+| T2, clean and nukta_precompose | Olmo 3 7B | 238 | 238 | 0.987 | 0.987 | 0 |
+| T2, clean and nukta_precompose | Bolmo-7B-Stage1 | 238 | 238 | 0.672 | 0.672 | 0 |
+| T2, clean and nukta_precompose | Bolmo-7B | 238 | 238 | 0.798 | 0.798 | 0 |
+| Probe, plain digit strings | Olmo 3 7B | 300 | 300 | 1.000 | 1.000 | 0 |
+| Probe, plain digit strings | Bolmo-7B-Stage1 | 300 | 283 | 0.200 | 0.200 | 0 |
+| Probe, plain digit strings | Bolmo-7B | 300 | 249 | 0.587 | 0.570 | 5 |
+
+- The parent gives the same answer on all 944 prompts.
+- On the Devanagari cell all three models give the same answers in both dtypes (714 prompts).
+- The byte models give different answers on some identifiers and digit strings. Most of these answers are wrong
+  in both dtypes with different digits: the correctness changes on 18 of 1,412 prompts of the two byte models
+  in these two cells.
+
+### The three results (decision rule of the preregistration, section 7)
+
+| Result | Contrast | float16 [95% CI] | bfloat16 [95% CI] | Holds in bfloat16 |
+|---|---|---|---|---|
+| P1 | T1: final − parent retention under repeat (n=183) | −0.191 [−0.251, −0.137] | −0.175 [−0.235, −0.120] | yes |
+| P2 | T2: DiD under nukta_precompose (n=119) | −0.361 [−0.446, −0.277] | −0.361 [−0.446, −0.277] | yes |
+| P3 | Probe: final − parent, 14 to 22 digits (n=180) | −0.689 [−0.756, −0.622] | −0.717 [−0.783, −0.650] | yes |
+
+All three bfloat16 estimates have the sign of the float16 estimates, and their intervals do not contain 0. The
+probe gap on short digit strings is 0.000 in both dtypes. The limit stays: a float32 reference does not fit on this
+hardware, and the check covers three cells, not all 7B runs.
