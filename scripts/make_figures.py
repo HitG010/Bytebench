@@ -242,8 +242,9 @@ def seven_data(args) -> dict:
     return out
 
 
-def fig_effects(data: dict, out: Path) -> None:
-    """Three effect panels (DiD, interface, training) for every noise cell: 1B, 7B and 8B."""
+def fig_effects(data: dict, out: Path, retention: dict) -> None:
+    """Four effect panels for every noise cell at 1B, 7B and 8B: final - parent as DiD and as conditional
+    retention (exploratory; scripts/exploratory_segmentation.py), interface, training."""
     rows = [("t1", n) for n in T1_ORDER] + [("t2", n) for n in T2_ORDER]
     ypos, y = [], 0.0
     for i, (task, _) in enumerate(rows):
@@ -251,15 +252,16 @@ def fig_effects(data: dict, out: Path) -> None:
             y += 0.9  # gap between the tasks
         ypos.append(y)
         y += 1
-    panels = [("A", "(a) Total effect\nfinal $-$ parent (DiD)"),
-              ("B", "(b) Byte interface\nStage 1 $-$ parent (retention)"),
-              ("C", "(c) Stage-2 training\nfinal $-$ Stage 1 (retention)")]
-    fig, axes = plt.subplots(1, 3, figsize=(6.3, 4.7), sharey=True, gridspec_kw={"wspace": 0.08})
+    panels = [("A", "(a) Final $-$ parent\nDiD"),
+              ("R", "(b) Final $-$ parent\nretention"),
+              ("B", "(c) Stage 1 $-$ parent\nretention"),
+              ("C", "(d) Final $-$ Stage 1\nretention")]
+    fig, axes = plt.subplots(1, 4, figsize=(6.3, 4.7), sharey=True, gridspec_kw={"wspace": 0.09})
     for ax, (fam, title) in zip(axes, panels):
         recessive(ax)
         for (task, noise), yy in zip(rows, ypos):
             for size, dy in (("1B", -0.27), ("7B", 0.0), ("8B", 0.27)):
-                v = data[size][task][fam].get(noise)
+                v = retention[f"{size} {task}"].get(noise) if fam == "R" else data[size][task][fam].get(noise)
                 if v is None or v[0] is None:  # 8B nukta cells: invisible after NFC, not tested
                     continue
                 est, lo, hi, _, p = v
@@ -267,7 +269,8 @@ def fig_effects(data: dict, out: Path) -> None:
                 ax.plot(est, yy + dy, MARKER[size], markersize=3.8, zorder=3, markeredgewidth=0.9,
                         markeredgecolor=SIZE[size], markerfacecolor=SIZE[size] if p < 0.05 else "white")
         ax.set_title(title, loc="left", color=INK)
-        ax.set_xlabel("Difference in exact match")
+        ax.set_xlabel("Diff. in exact match")
+        ax.tick_params(axis="x", labelsize=6.5)
         ax.tick_params(axis="x", length=2.5)
         ax.tick_params(axis="y", length=0)
     axes[0].set_yticks(ypos, [n + ("†" if t == "t2" and n in INVISIBLE else "") for t, n in rows])
@@ -337,7 +340,7 @@ def fig_shots_modes(data: dict, out: Path) -> None:
     a2.set_xlabel("Canonical $-$ copy")
     a2.tick_params(axis="y", length=0)
     a2.set_title("(b) RQ2 contrast", loc="left", pad=15)
-    a2.legend(handles=[Line2D([], [], marker=MARKER[s], color=SIZE[s], markersize=3.8, label=s) for s in SIZE],
+    a2.legend(handles=[Line2D([], [], marker=MARKER[s], color=SIZE[s], markersize=3.8, label=s) for s in ("1B", "8B")],
               loc="lower left", bbox_to_anchor=(-0.06, 0.985), frameon=False, ncol=2, handlelength=1.2, borderaxespad=0.1,
               columnspacing=0.9, handletextpad=0.4)
 
@@ -549,6 +552,45 @@ def table_seven(seven: dict, task: str, out: Path) -> None:
     (out / f"seven_{task}.tex").write_text("\n".join(lines) + "\n")
 
 
+def table_segmentation(seg: dict, out: Path) -> None:
+    """Segmentation of the parent and copy errors (scripts/exploratory_segmentation.py).
+
+    segmentation.tex (main text): per set, digits per parent token, clean EM of the parent and the final model
+    on the order IDs with 18 digits, and final - parent in the repeat cell for repeated digits and letters.
+    digits.tex (appendix): clean EM by the longest digit string of the gold, for the three models of each set.
+    """
+    def diff(v):
+        star = "$^{*}$" if v[1] > 0 or v[2] < 0 else ""
+        return ("0.000" if abs(v[0]) < 0.0005 else _num(v[0])) + star
+
+    lines, full = [], []
+    for size in ("1B", "7B", "8B"):
+        cb, rk = seg["clean_by_digits"][size], seg["repeat_by_kind"][size]
+        lines.append(f"{SETS[size].split(' set')[0]} & {seg['digit_grouping'][size]['digits_per_token']:.2f} & "
+                     f"{cb['11+']['parent']:.2f} & {cb['11+']['final']:.2f} & {diff(rk['digits']['diff'])} & "
+                     f"{diff(rk['letters or other']['diff'])} \\\\")
+        for b, label in (("1-6", "1--6"), ("7-10", "7--10"), ("11+", "11 or more")):
+            name = SETS[size].split(" set")[0] if b == "1-6" else ""
+            full.append(f"{name} & {label} & {cb[b]['n']} & {cb[b]['parent']:.3f} & {cb[b]['stage1']:.3f} & "
+                        f"{cb[b]['final']:.3f} \\\\")
+        full.append("" if size == "8B" else "\\midrule")
+    (out / "segmentation.tex").write_text("\n".join(lines) + "\n")
+    (out / "digits.tex").write_text("\n".join(full).rstrip() + "\n")
+
+
+def table_language(seg: dict, out: Path) -> None:
+    """Family-A DiD for the English and the Hinglish carrier sentences (T1), per set; star: 95% interval without 0."""
+    lines = []
+    for noise in T1_ORDER:
+        cells = []
+        for size in ("1B", "7B", "8B"):
+            for lang in ("english", "hinglish"):
+                v = seg["language"][size][noise][lang]
+                cells.append(_num(v[0]) + ("$^{*}$" if v[1] > 0 or v[2] < 0 else ""))
+        lines.append("\\texttt{" + noise.replace("_", "\\_") + "} & " + " & ".join(cells) + " \\\\")
+    (out / "language.tex").write_text("\n".join(lines) + "\n")
+
+
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--r1-t1", default="results/main_t1/results/main")
@@ -563,6 +605,8 @@ def main() -> None:
     ap.add_argument("--canonical-8b", default="results/canonical_8b")
     ap.add_argument("--exploratory", default="results/exploratory/exploratory.json",
                     help="output of scripts/exploratory.py (appendix table)")
+    ap.add_argument("--segmentation", default="results/exploratory/segmentation.json",
+                    help="output of scripts/exploratory_segmentation.py (Figure 2b, segmentation tables)")
     ap.add_argument("--out", default="paper/figures")
     ap.add_argument("--cached", action="store_true", help="plot from figure_data.json; do not compute again")
     args = ap.parse_args()
@@ -577,8 +621,9 @@ def main() -> None:
                 "shots": shots_data(args), "seven": seven_data(args),
                 "rq2": {"1B": rq2_data(args.canonical, "bolmo1b", "em_strict"), "8B": rq2_data(args.canonical_8b, "bwen8b", "em_nfc")}}
         cache.write_text(json.dumps(data, indent=1, ensure_ascii=False) + "\n")
+    seg = json.loads(Path(args.segmentation).read_text())
     style()
-    fig_effects(data["effects"], out / "effects.pdf")
+    fig_effects(data["effects"], out / "effects.pdf", seg["retention_a"])
     fig_shots_modes(data, out / "shots_modes.pdf")
     with plt.rc_context(COLUMN):  # column-wide figures: a little larger text
         fig_repeat(data["repeat"], out / "repeat.pdf")
@@ -586,6 +631,8 @@ def main() -> None:
     tables = out.parent / "tables"
     tables.mkdir(exist_ok=True)
     table_clean(data["effects"], tables)
+    table_segmentation(seg, tables)
+    table_language(seg, tables)
     expl = json.loads(Path(args.exploratory).read_text())
     for task in ("t1", "t2"):
         table_effects(data["effects"], task, tables)
