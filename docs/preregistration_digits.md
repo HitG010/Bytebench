@@ -149,4 +149,10 @@ starts after 11 hours; `kaggle/strings/prepare.py --resume` continues from the r
 
 ## 11. Deviations
 
-None yet.
+Written on 14 November 2026, after the runs. Results: `docs/main_digits.md`.
+
+- No change of the predictions, the primary tests, the items or the settings.
+- 8B kernel: the first kernel stopped when the download of Bwen-8B failed, after the parent had run. A second kernel
+  (`bytebench-strings-8b-resume`) ran the same three commands from the start, because Kaggle did not accept the failed
+  kernel as an input. The parent gave the same answer on 900 of 900 prompts in the two kernels. The analysis uses the
+  records of the second kernel.

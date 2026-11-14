@@ -5,33 +5,41 @@ Kaggle account `devyashb`, code build `build-86d4c1e4713d` (the code of the tag)
 `python scripts/confirmatory_digits.py --results results/strings_main` and `python scripts/dtype_check_7b.py`.
 Full tables: `results/strings_main/confirmatory_digits.md` (not in git; the records are not in git).
 
-**Status on 14 November 2026: the 1B and the 7B probe and the bfloat16 check are complete. The 8B probe is not
-complete** (the weekly GPU quota of the Kaggle account was used up; the kernel starts when the quota is back). H5, H6 and H7 need the 8B records. The verdicts of H1 to H4 cannot change: each has p < 0.0001
-(no bootstrap resample with the other sign), and the Holm correction multiplies p by 6 at most.
+**Status on 14 November 2026: complete.** All seven predictions of the string probe are supported, and the three
+7B results hold in bfloat16.
 
 ## 1. Checks
 
-| Check | 1B kernel (`bytebench-strings-1b`) | 7B kernel (`bytebench-strings-7b`) |
-|---|---|---|
-| Run | Exit code 0 for the three models on a T4, 0.85 h | Exit code 0 for the three models on two T4s, 1.48 h |
-| Data | `tp_strings.jsonl` SHA-256 as preregistered | The same |
-| Environment | torch 2.11.0+cu130 before and after the pip install | The same |
-| Design check | Passed: pinned revisions, float32 on 1 GPU, copy mode, clean shots, no noise, 900 main items per model, no smoke items | Passed: pinned revisions, float16 on 2 GPUs, the other points the same |
-| Deviations | None | None |
+| Check | 1B kernel (`bytebench-strings-1b`) | 7B kernel (`bytebench-strings-7b`) | 8B kernel (`bytebench-strings-8b-resume`) |
+|---|---|---|---|
+| Run | Exit code 0 for the three models on a T4, 0.85 h | Exit code 0 for the three models on two T4s, 1.48 h | Exit code 0 for the three models on two T4s, 2.25 h |
+| Data | `tp_strings.jsonl` SHA-256 as preregistered | The same | The same |
+| Environment | torch 2.11.0+cu130 before and after the pip install | The same | The same |
+| Design check | Passed: pinned revisions, float32 on 1 GPU, copy mode, clean shots, no noise, 900 main items per model, no smoke items | Passed: float16 on 2 GPUs, the other points the same | Passed: float16 on 2 GPUs, the other points the same |
 
-## 2. Primary tests (1B and 7B part)
+**Restart of the 8B kernel.** The first kernel (`bytebench-strings-8b`) ran the parent (exit code 0, 900 records).
+Then the download of Bwen-8B from Hugging Face failed ("Connection broken: IncompleteRead"), and the kernel stopped
+before a byte model gave a record. Kaggle did not accept the failed kernel as an input, so the second kernel ran the
+same three commands from the start. The parent gave the same answer on 900 of 900 prompts in the two kernels. The
+analysis uses the records of the second kernel. The design did not change (preregistration, section 11).
 
-Long plain digit strings: 14, 18 and 22 digits, 180 items. Strict EM, paired bootstrap. Holm p over the tests that
-exist (four of six).
+## 2. Primary tests
 
-| Test | Set | Contrast | Predicted | Estimate [95% CI] | n | p | Verdict |
+Long plain digit strings: 14, 18 and 22 digits, 180 items. Strict EM, paired bootstrap (10,000 resamples), Holm over
+the six tests H1 to H6.
+
+| Test | Set | Contrast | Predicted | Estimate [95% CI] | n | Holm p | Verdict |
 |---|---|---|---|---|---|---|---|
 | H1 | 7B | Bolmo-7B − parent | < 0 | −0.689 [−0.756, −0.622] | 180 | <0.0001 | supported |
 | H2 | 1B | Bolmo-1B − parent | < 0 | −0.433 [−0.506, −0.361] | 180 | <0.0001 | supported |
 | H3 | 7B | (final − parent, with hyphens) − (final − parent, plain), pairs with the same digits | > 0 | +0.689 [+0.622, +0.756] | 180 | <0.0001 | supported |
 | H4 | 1B | the same | > 0 | +0.411 [+0.333, +0.494] | 180 | <0.0001 | supported |
+| H5 | 7B | (final − parent, Bolmo-7B set) − (final − parent, Bwen-8B set) | < 0 | −0.689 [−0.756, −0.622] | 180 | <0.0001 | supported |
+| H6 | 1B | (final − parent, Bolmo-1B set) − (final − parent, Bwen-8B set) | < 0 | −0.433 [−0.506, −0.361] | 180 | <0.0001 | supported |
+| H7 | 8B | Bwen-8B − parent inside [−0.05, +0.05] | equivalence | 0.000 [0.000, 0.000] | 180 | – | supported |
 
-H5, H6 and H7 need the 8B records.
+Bwen-8B and its parent copy all 180 long plain digit strings. Thus the H7 interval has no width, and H5 and H6 have
+the estimates of H1 and H2.
 
 ## 3. Exact match per cell at 1B (secondary)
 
@@ -113,11 +121,42 @@ example 18 digits: six tokens; checked on the 300 main strings). Qwen3 gives one
 wrong digit of a Bolmo model is mostly the first digit of the fourth, fifth or sixth parent token.
 Bolmo-7B-Stage1 mostly gives the first 9 and the last 3 digits (for example `888374822449811282` → `888374822282`).
 
-## 5. 8B probe
+## 5. Exact match per cell at 8B (secondary)
 
-Not complete.
+60 items per cell.
 
-## 6. Bfloat16 check of the Bolmo-7B set
+| Format | Length | Qwen3-8B-Base (parent) | Bwen-8B-Stage1 | Bwen-8B | Final − parent [95% CI] |
+|---|---|---|---|---|---|
+| digits | 6 | 1.000 | 1.000 | 1.000 | 0.000 |
+| digits | 10 | 1.000 | 1.000 | 1.000 | 0.000 |
+| digits | 14 | 1.000 | 1.000 | 1.000 | 0.000 |
+| digits | 18 | 1.000 | 1.000 | 1.000 | 0.000 |
+| digits | 22 | 1.000 | 0.983 | 1.000 | 0.000 |
+| with hyphens | 6 to 22 (each) | 1.000 | 1.000 | 1.000 | 0.000 |
+| letters | 6 | 1.000 | 0.367 | 0.950 | −0.050 [−0.117, 0.000] |
+| letters | 10 | 1.000 | 0.167 | 0.967 | −0.033 [−0.083, 0.000] |
+| letters | 14 | 1.000 | 0.000 | 0.883 | −0.117 [−0.200, −0.050] |
+| letters | 18 | 1.000 | 0.033 | 0.917 | −0.083 [−0.167, −0.017] |
+| letters | 22 | 1.000 | 0.000 | 0.883 | −0.117 [−0.200, −0.050] |
+
+- All three 8B models copy the plain digit strings: the parent and Bwen-8B 300 of 300, Bwen-8B-Stage1 299.
+- The Stage-1 models show the contrast between the tokenizers most clearly. On the 180 long plain digit strings,
+  Bolmo-7B-Stage1 copies 0, Bolmo-1B-Stage1 copies 1, and Bwen-8B-Stage1 copies 179.
+- Letter strings (no prediction): Bwen-8B is below its parent on long strings (−0.106 [−0.156, −0.061]) and on short
+  strings (−0.042 [−0.083, −0.008]). Bwen-8B-Stage1 copies 2 of the 180 long letter strings. All three parents merge
+  letters into longer tokens, and all three byte models lose accuracy on letter strings.
+
+## 6. What the probe shows and what it does not show
+
+- It confirms, with a preregistered test on new items, that the two Bolmo models cannot copy long plain digit strings
+  that their parents copy, and that Bwen-8B can.
+- It shows that separators remove the deficit.
+- It does not prove that the digit tokens of the parent are the cause. The Bolmo sets and the Bwen set differ in
+  tokenizer, parent family and training data. The position of the first wrong digit and the letter strings agree
+  with the segmentation explanation, but they were not preregistered tests.
+- The probe has one slot name, six carrier sentences, no noise, and one set of shots per item.
+
+## 7. Bfloat16 check of the Bolmo-7B set
 
 Kernel `bytebench-strings-7b-bf16`: exit code 0 for the nine jobs on two T4s, 5.23 h; all data hashes as
 preregistered; torch 2.11.0+cu130; pinned revisions, bfloat16 on 2 GPUs. No deviation. The mLSTM layers of the byte

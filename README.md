@@ -168,7 +168,8 @@ Note: The full T1 set has 36,256 perturbed items. Each item runs in two modes on
 - Canonical mode v2 (RQ2, 900 new items, preregistered): `docs/main_canonical.md`. When the gold is the clean form of a noisy ID, Bolmo-1B's advantage over OLMo-2 1B is reversed: it keeps 0.018 more of its clean accuracy than the parent in copy mode and 0.024 less in canonical mode (contrast −0.045 [−0.068, −0.022], p = 0.0002; P2 supported). The error analysis (not confirmatory) points to faithful copying: Bolmo-1B gives the noisy ID as written more often (35% against 29% of noisy draws), mostly for Cyrillic look-alike characters and changed separators.
 - T2 Devanagari main run (MASSIVE hi-IN spans, 900 items, preregistered): `docs/main_t2.md`. In Devanagari, Bolmo-1B is not more robust than OLMo-2 1B in general. For inserted zero-width characters the two models are the same (DiD +0.051, not significant; H1 not supported); for ZWJ/ZWNJ in conjuncts the byte model is a little better (+0.092). For precomposed nukta letters (U+0958–U+095F) it is much worse (−0.303): it drops the vowel sign or virama before the letter, also in clean text. The Stage-1 loss and the Stage-2 recovery of T1 replicate for the invisible characters.
 - Segmentation (exploratory, 13 November 2026): `docs/exploratory_segmentation.md`. The copy errors of the byte models follow the digit tokens of the parent. OLMo-2 and Olmo 3 group digits; Qwen3 has one token per digit. Bolmo-7B copies 1 of 49 clean 18-digit order IDs (parent: 49); Bwen-8B copies all. Repeated digits cause no loss at 8B; repeated letters cause a loss in all three sets.
-- String probe and bfloat16 check of the 7B set: `docs/preregistration_digits.md` (frozen, tag `prereg-digits`; runs in progress). Code: `configs/strings_main.yaml`, `scripts/confirmatory_digits.py`, `scripts/dtype_check_7b.py`, `kaggle/strings/`.
+- String probe (no noise, 900 new items per model, preregistered): `docs/main_digits.md`. On 180 plain digit strings of 14 to 22 digits, Bolmo-7B copies 56 and Bolmo-1B copies 102; their parents copy all 180 (final − parent −0.689 and −0.433). Bwen-8B and its parent copy all 180. With a hyphen after every four digits the deficit disappears. All seven predictions are supported. The Stage-1 models copy 0 (7B), 1 (1B) and 179 (8B) of the 180 strings.
+- Bfloat16 check of the 7B set (preregistered): `docs/main_digits.md`, section 7. The repeat disadvantage, the nukta disadvantage and the digit-string deficit of Bolmo-7B hold in bfloat16, the dtype of the released models.
 - Data documentation: `docs/dataset_card.md`. License: MIT (`LICENSE`).
 - To repeat the confirmatory tests on the main-run results:
 
@@ -176,6 +177,8 @@ Note: The full T1 set has 36,256 perturbed items. Each item runs in two modes on
   python scripts/confirmatory.py --results results/main_t1/results/main
   python scripts/confirmatory_canonical.py --results results/canonical_v2_main
   python scripts/confirmatory_t2.py --results results/t2_main
+  python scripts/confirmatory_digits.py --results results/strings_main
+  python scripts/dtype_check_7b.py
   ```
 
 ## Next tasks
