@@ -167,4 +167,9 @@ the records of an earlier kernel.
 
 ## 13. Deviations
 
-None yet.
+Written after the freeze.
+
+- **Code build (15 November 2026, before the main kernel started).** The header gives the code build
+  `f9017699cac4`. We uploaded the code one more time after the tag, and the main kernel uses build `7b6151ec5300`.
+  The code is the same (the files of the tag `prereg-blama`); the build number is the hash of the archive, which
+  contains the time of the upload.
