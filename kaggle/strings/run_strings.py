@@ -1,5 +1,5 @@
 """Kaggle script kernel (GPU T4 x2): the string probe and the bfloat16 check of the Bolmo-7B set, as in
-docs/preregistration_digits.md.
+docs/preregistration_digits.md, and the string probe of the Blama-8B set, as in docs/preregistration_blama.md.
 
 Each kernel runs the jobs in JOBS (kaggle/strings/prepare.py writes one kernel folder per job list). A job is
 one call of scripts/run_eval.py for one model. The 7B and 8B models are split over both T4s and loaded one shard
@@ -80,6 +80,30 @@ sh("df", "-h", check=False)
 HF_HOME, SHARDS = f"{OUT}/hf_home", f"{OUT}/shards"  # small files, and one checkpoint shard at a time
 env = dict(os.environ, HF_HUB_DISABLE_PROGRESS_BARS="1", TRANSFORMERS_VERBOSITY="error",
            HF_HOME=HF_HOME, HF_HUB_DISABLE_XET="1")
+
+# Gated repositories: the Blama-8B set needs meta-llama/Meta-Llama-3-8B (parent and tokenizer). The token comes
+# from the Kaggle secret HF_TOKEN or from hf_token.txt in an attached private dataset. It is never printed.
+if any("blama8b" in j["args"] for j in JOBS):
+    token = os.environ.get("HF_TOKEN", "")
+    if not token:
+        try:
+            from kaggle_secrets import UserSecretsClient
+
+            token = UserSecretsClient().get_secret("HF_TOKEN")
+        except Exception as e:  # no secret attached to this kernel
+            print("Kaggle secret HF_TOKEN is not available:", type(e).__name__, flush=True)
+    if not token:
+        files = sorted(glob.glob("/kaggle/input/**/hf_token.txt", recursive=True))
+        token = open(files[0]).read().strip() if files else ""
+    if not token:
+        sys.exit("no Hugging Face token: attach the Kaggle secret HF_TOKEN or a dataset with hf_token.txt")
+    env["HF_TOKEN"] = token
+    check = subprocess.run(
+        [sys.executable, "-c", "from huggingface_hub import hf_hub_download as d; "
+                               "d('meta-llama/Meta-Llama-3-8B', 'config.json')"], env=env, capture_output=True, text=True)
+    if check.returncode:
+        sys.exit("the Hugging Face token has no access to meta-llama/Meta-Llama-3-8B (accept the Llama 3 license)")
+    print("Hugging Face token: access to meta-llama/Meta-Llama-3-8B confirmed", flush=True)
 
 os.chdir(WORK)
 configs = sorted({j["config"] for j in JOBS})
