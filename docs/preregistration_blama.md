@@ -1,8 +1,8 @@
 # Preregistration: string probe on the Blama-8B set
 
-**Status: DRAFT (15 November 2026). Not frozen.** Two points are open before the freeze: the smoke test
-(section 9) and the approval of the student. The tokenizer check (section 2) is done. No Blama model and no
-Llama 3 model has run in this project. After the freeze: git tag `prereg-blama`, together with `scripts/confirmatory_blama.py`,
+**Status: DRAFT (15 November 2026). Not frozen.** One point is open before the freeze: the approval of the
+student. The tokenizer check (section 2) and the smoke test (section 9) are done. No Blama model and no Llama 3
+model has run a string of 14 or more characters in this project. After the freeze: git tag `prereg-blama`, together with `scripts/confirmatory_blama.py`,
 `scripts/digit_tokens.py` and `kaggle/strings/`.
 
 Based on the string probe of the three other sets (`docs/preregistration_digits.md`, results in
@@ -60,8 +60,8 @@ stops if the SHA-256 is different.
 - Command for each model: `scripts/run_eval.py --config configs/strings_main.yaml --offset 150 --triplets blama8b
   --roles <role> --dtype float16 --device split --output-dir results/strings_blama`.
 - The run is not valid if a record has a different revision, another dtype, or fewer than 2 GPUs.
-- The parent and the tokenizer of the byte models are gated. The kernel reads a Hugging Face token from a Kaggle
-  secret; the token is not in the code or in the logs.
+- The parent and the tokenizer of the byte models are gated. The kernel reads a Hugging Face token from a private
+  Kaggle dataset (`scripts/kaggle_token.py`); the token is not in the code or in the logs.
 
 ## 5. Metric
 
@@ -118,7 +118,26 @@ Kernel `bytebench-strings-blama-smoke`: the three Blama-8B models run the **shor
 check that the models load and give records. The smoke test has no string of 14 or more digits, so it gives no
 information on the primary tests.
 
-Result: **open.**
+Result (15 November 2026, kernel version 1, code build `257b0496b2fe`): the three models loaded with the pinned
+revisions in float16 on two GPUs and gave 60 records each; the data file had the SHA-256 of section 3;
+`scripts/confirmatory_blama.py --smoke` found no design problem. The kernel ran for 20 minutes.
+
+We saw these exact-match values before the freeze (10 items per cell):
+
+| Format | Length | Parent | Stage 1 | Final |
+|---|---|---|---|---|
+| digits | 6 | 10 | 10 | 10 |
+| digits | 10 | 10 | 0 | 10 |
+| grouped | 6 | 10 | 10 | 10 |
+| grouped | 10 | 10 | 10 | 10 |
+| letters | 6 | 10 | 5 | 10 |
+| letters | 10 | 10 | 1 | 8 |
+
+The final model and the parent copy all 20 short plain digit strings, so the smoke test shows no deficit of the
+final model. The Stage-1 model fails on all 10 plain strings of 10 digits (it writes the last digits two times).
+This tells us that the interface alone has a problem with digits in this set; it does not tell us the result of
+B1, B2 or B3, which compare the final model with the parent on strings of 14 or more digits. The predictions of
+section 6 were written before the smoke test and did not change after it.
 
 ## 10. Precision check (bfloat16)
 
@@ -132,7 +151,7 @@ the paper says that the Blama-8B result has no bfloat16 check.
 
 | Kernel | Jobs | Estimate |
 |---|---|---|
-| `bytebench-strings-blama-smoke` | 60 smoke prompts, three models | about 0.6 h (mostly the time to load) |
+| `bytebench-strings-blama-smoke` | 60 smoke prompts, three models | done: 0.34 h |
 | `bytebench-strings-blama` | probe, three models | about 2.5 h |
 | `bytebench-strings-blama-bf16` | 300 prompts in bfloat16, three models | about 2 h |
 
