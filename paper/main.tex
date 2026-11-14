@@ -10,6 +10,8 @@
 % Noisy shots and canonical mode at 8B: docs/main_noisy_shots.md, docs/main_canonical_8b.md.
 % Segmentation, final - parent retention, log-odds scale, carrier language, nukta letters in MASSIVE (exploratory):
 % results/exploratory/segmentation.md (python scripts/exploratory_segmentation.py; docs/exploratory_segmentation.md).
+% String probe and bfloat16 check of the 7B set (preregistered): docs/main_digits.md
+% (python scripts/confirmatory_digits.py --results results/strings_main; python scripts/dtype_check_7b.py).
 %
 % "preprint" shows the author and page numbers. Change it to "review" for an anonymous submission.
 \documentclass[11pt]{article}
@@ -73,7 +75,7 @@ on Noisy Indian Identifiers and Devanagari Text}
 \maketitle
 
 \begin{abstract}
-Byte-level language models are often expected to handle noisy text better than subword models, but most evidence compares models that also differ in architecture and data. Byteification converts a subword model into a byte-level model in two stages. With three such sets, Bolmo-1B, Bolmo-7B and Bwen-8B, we test exact copying of noisy spans in Indian text: synthetic identifiers in English and Hinglish sentences, and Devanagari spans. All main tests were preregistered. We find no general advantage of the byte models. With clean example answers, the 1B byte model keeps noisy identifiers more faithfully than its parent under four noise types (up to \pos0.12 exact match), but not when the examples show the noise; at 7B one advantage remains on the items that both models copy correctly when clean, and at 8B none replicates. The disadvantages replicate, and they follow the parent's segmentation. All three byte models lose more under repeated characters (\negv0.07 to \negv0.17); in an exploratory analysis, repeated digits cause no loss where the parent has one token per digit, and Bolmo-7B, whose parent groups digits, copies 1 of 49 clean 18-digit order IDs (parent: 49). Both Bolmo models drop the vowel sign or virama before precomposed nukta letters (\negv0.30 and \negv0.36). With noisy examples, both 8B models do what the examples show: they copy the noise (0.99) or write the clean form (0.85--0.88). A retrofitted byte interface alone does not make a model robust to noisy text.
+Byte-level language models are often expected to handle noisy text better than subword models, but most evidence compares models that also differ in architecture and data. Byteification converts a subword model into a byte-level model in two stages. With three such sets, Bolmo-1B, Bolmo-7B and Bwen-8B, we test exact copying of noisy spans in Indian text: synthetic identifiers in English and Hinglish sentences, and Devanagari spans. All main tests were preregistered. We find no general advantage of the byte models. With clean example answers, the 1B byte model keeps noisy identifiers more faithfully than its parent under four noise types (up to \pos0.12 exact match), but not when the examples show the noise; at 7B one advantage remains on the items that both models copy correctly when clean, and at 8B none replicates. The disadvantages replicate, and they follow the parent's segmentation. All three byte models lose more under repeated characters (\negv0.07 to \negv0.17); repeated digits cause no loss where the parent has one token per digit. In a preregistered probe without noise, the two Bolmo models, whose parents group digits, copy 102 and 56 of 180 plain strings of 14 to 22 digits; their parents and Bwen-8B copy all 180. Both Bolmo models drop the vowel sign or virama before precomposed nukta letters (\negv0.30 and \negv0.36). With noisy examples, both 8B models do what the examples show: they copy the noise (0.99) or write the clean form (0.85--0.88). A retrofitted byte interface alone does not make a model robust to noisy text.
 \end{abstract}
 
 \section{Introduction}
@@ -84,10 +86,10 @@ Subword tokenization is a plausible cause of errors on this input: one inserted 
 
 Byteification \citep{minixhofer2026retrofitting} allows a more controlled comparison. It retrofits a pretrained subword LLM into a byte-level model in two stages (Figure~\ref{fig:design}). Stage~1 trains a new byte interface (a local encoder, a boundary predictor that groups bytes into patches, and a local decoder) while the parent's Transformer stays frozen; the boundary predictor learns to reproduce the parent's token boundaries. Stage~2 trains all weights on 39.3B more tokens, which include 75M tokens of English character-level exercises. The parent, Stage-1 and final checkpoints are public. The byteification paper reports large gains on character-level benchmarks, including the multilingual EXECUTE \citep{edman2025execute}, but no evaluation under noise and no results for Hindi alone.
 
-We ask three questions. \textbf{RQ1:} Under noise, does the byteified model copy a noisy string more faithfully than its subword parent? \textbf{RQ2:} Does this change when the gold answer is the clean form of the noisy string? \textbf{RQ3:} Does the difference appear with the byte interface (Stage~1) or only after Stage-2 training? We answer them at 1B and test whether the answers replicate at 7B, with a parent from the same developer, and at 8B, with another parent family. Seven evaluations were preregistered. Our findings:
+We ask three questions. \textbf{RQ1:} Under noise, does the byteified model copy a noisy string more faithfully than its subword parent? \textbf{RQ2:} Does this change when the gold answer is the clean form of the noisy string? \textbf{RQ3:} Does the difference appear with the byte interface (Stage~1) or only after Stage-2 training? We answer them at 1B and test whether the answers replicate at 7B, with a parent from the same developer, and at 8B, with another parent family. Eight evaluations were preregistered. Our findings:
 \begin{itemize}
 \item \textbf{No general advantage} (\S\ref{sec:rq1}). The advantages of the 1B byte model depend on the shots and do not generalize: at 7B only a homoglyph advantage remains on the items that both models copy correctly when clean, and at 8B none replicates. The Stage-1 models are less robust than their parents (\S\ref{sec:rq3}).
-\item \textbf{The failures replicate and follow the parent's segmentation} (\S\ref{sec:analysis}). The byte models miscount repeated characters at all three sizes, and both Bolmo models drop combining marks next to a nukta. Where the parent has one token per digit, repeated digits cause no loss; where it groups digits, long digit strings fail even without noise.
+\item \textbf{The failures replicate and follow the parent's segmentation} (\S\ref{sec:analysis}). The byte models miscount repeated characters at all three sizes, and both Bolmo models drop combining marks next to a nukta. Where the parent has one token per digit, repeated digits cause no loss; where it groups digits, long digit strings fail even without noise, as a preregistered probe confirms.
 \item \textbf{The shots select copying or normalizing} (\S\ref{sec:canonical}). The 8B models copy a noisy string or write its clean form as the shots show; much of an apparent robustness difference is a difference in this default.
 \end{itemize}
 The benchmark has two tasks with known gold answers, 14 noise types and two gold definitions (\S\ref{sec:benchmark}).
@@ -213,7 +215,7 @@ so a positive DiD means that the byte model loses less. Because the Stage-1 mode
 A DiD is a difference on the probability scale. When two models differ in clean accuracy, an item that is already wrong cannot lose accuracy, and the sign of the interaction can depend on the scale (Appendix~\ref{app:explore}). We therefore also show family A as conditional retention (Figure~\ref{fig:effects}b; exploratory), and we claim an advantage or disadvantage only if both measures agree. With one Holm correction over all 46 family-A tests of the three sets, one verdict changes (\noise{joiner\_insert} at 8B; \S\ref{sec:marks}).
 
 \paragraph{Preregistration.}
-Before each main run we froze the predictions, test families, item ranges and configuration in a git tag \citep{nosek2018preregistration,vanmiltenburg2021preregistering,koutsiaris2026nested}. Predicted directions came from 100-item pilots (1B) or from the significant 1B results (7B and 8B). The seven runs are T1, T2 and canonical mode at 1B; T1 and T2 at 8B; T1 with noisy shots at 1B; canonical mode at 8B; and T1 and T2 at 7B. Table~\ref{tab:verdicts} in Appendix~\ref{app:tables} lists every prediction and its result, and Appendix~\ref{app:deviations} all deviations; none changes a confirmatory verdict. Analyses that we planned after seeing the results are marked \emph{exploratory}.
+Before each main run we froze the predictions, test families, item ranges and configuration in a git tag \citep{nosek2018preregistration,vanmiltenburg2021preregistering,koutsiaris2026nested}. Predicted directions came from 100-item pilots (1B), from the significant 1B results (7B and 8B) or, for the string probe, from the exploratory analysis of the main runs. The eight runs are T1, T2 and canonical mode at 1B; T1 and T2 at 8B; T1 with noisy shots at 1B; canonical mode at 8B; T1 and T2 at 7B; and a string probe on all three sets with a bfloat16 check at 7B (\S\ref{sec:repeats}). Table~\ref{tab:verdicts} in Appendix~\ref{app:tables} lists every prediction and its result, and Appendix~\ref{app:deviations} all deviations; none changes a confirmatory verdict. Analyses that we planned after seeing the results are marked \emph{exploratory}.
 
 \section{Results}
 \label{sec:results}
@@ -264,7 +266,7 @@ With clean shots, the shots do not say which form is wanted, and the 8B models o
 \subsection{RQ3: interface and training}
 \label{sec:rq3}
 
-Bolmo-1B-Stage1 keeps less of its clean accuracy than its parent for all nine testable identifier noise types (Figure~\ref{fig:effects}c; from \negv0.115 for \noise{antspeak} to \negv0.584 for \noise{repeat}), and the Stage-2 training repairs this (Figure~\ref{fig:effects}d). The Stage-1 deficit replicates for six of nine noise types at 7B and seven at 8B, and the Stage-2 gain for seven at both; at 8B the effects are much smaller (\noise{repeat}: \negv0.224). But Stage~1 also keeps less under the context control \noise{punct\_insert} (\negv0.132 at 1B), which leaves the identifier unchanged; so part of family B measures that Stage~1 is less reliable. With the control subtracted item by item (exploratory), the Stage-1 deficit at 1B remains for five of the eight other noise types (\noise{repeat} \negv0.453, \noise{homoglyph} \negv0.177, \noise{zero\_width} \negv0.154, \noise{space\_insert} \negv0.138, \noise{drop} \negv0.117). Thus the interface alone makes copying less robust for most noise types, contrary to our expectation that Stage~1, which was trained to reproduce the parent's behaviour, would be as robust as the parent. On Devanagari spans, Stage~2 does not recover \noise{joiner\_insert} and \noise{zero\_width} at 7B and 8B, unlike at 1B.
+Bolmo-1B-Stage1 keeps less of its clean accuracy than its parent for all nine testable identifier noise types (Figure~\ref{fig:effects}c; from \negv0.115 for \noise{antspeak} to \negv0.584 for \noise{repeat}), and the Stage-2 training repairs this (Figure~\ref{fig:effects}d). The Stage-1 deficit replicates for six of nine noise types at 7B and seven at 8B, and the Stage-2 gain for seven at both; at 8B the effects are much smaller (\noise{repeat}: \negv0.224). But Stage~1 also keeps less under the context control \noise{punct\_insert} (\negv0.132 at 1B), which leaves the identifier unchanged; so part of family B measures that Stage~1 is less reliable. With the control subtracted item by item (exploratory), the Stage-1 deficit at 1B remains for five of the eight other noise types (largest: \noise{repeat}, \negv0.453; Table~\ref{tab:explore}). Thus the interface alone makes copying less robust for most noise types, although Stage~1 was trained to reproduce the parent's behaviour. On Devanagari spans, Stage~2 does not recover \noise{joiner\_insert} and \noise{zero\_width} at 7B and 8B, unlike at 1B.
 
 \section{The Failures Follow the Parent's Segmentation}
 \label{sec:analysis}
@@ -274,30 +276,20 @@ The effects that replicate are failures of the byte models. Both occur where a b
 \subsection{Digit strings and repeated characters}
 \label{sec:repeats}
 
-\begin{table}[t]
+\begin{figure}[t]
 \centering
-\footnotesize
-\setlength{\tabcolsep}{3.2pt}
-\begin{tabular}{@{}lccccc@{}}
-\toprule
- & Digits & \multicolumn{2}{c}{Clean, 18 digits} & \multicolumn{2}{c}{Repeat: F $-$ P} \\
-\cmidrule(lr){3-4}\cmidrule(l){5-6}
-Set & per token & parent & final & digits & letters \\
-\midrule
-\tablerows{tables/segmentation.tex}
-\bottomrule
-\end{tabular}
-\caption{Segmentation of the parent and copy errors of the final model (exploratory). \emph{Digits per token}: parent tokenizer, digit strings of the identifiers. \emph{Clean, 18 digits}: EM on the 49 clean order IDs of the format \texttt{OD} + 18 digits. \emph{Repeat}: noisy EM, final $-$ parent (F $-$ P), on the items that both copy correctly when clean, by the kind of the repeated characters. $^{*}$95\% interval without 0.}
-\label{tab:segmentation}
-\end{table}
+\includegraphics[width=\columnwidth]{figures/probe.pdf}
+\caption{Preregistered string probe (no noise): exact match on plain digit strings by length, 60 strings per point. Dashed: the final model on the same digits with a hyphen after every four. (c)~All lines are at 1.00.}
+\label{fig:probe}
+\end{figure}
 
 \paragraph{The errors follow the parent's digit tokens.}
-A byteified model is trained to group bytes into patches as its parent tokenizes \citep{minixhofer2026retrofitting}. The OLMo tokenizers group digits, mostly in threes; Qwen3 has one token per digit. The copy errors follow this difference (Table~\ref{tab:segmentation}; exploratory). In the repeat cell, repeated digits cost the two Bolmo models 0.067 and 0.156 EM against their parents, and Bwen-8B nothing (0.997 for both models, 361 items). Repeated letters, which all three parents merge into longer tokens, cost all three byte models 0.20 to 0.28. The same holds without noise. On the 49 clean order IDs of the format \texttt{OD} + 18 digits, Bolmo-7B is correct once (parent: 49 of 49) and Bolmo-1B scores 0.69 (parent: 0.88), while Bwen-8B scores 1.00. These items give 48 of the 67 clean errors of Bolmo-7B; on order IDs with separators (3-7-7 digits) it scores 1.00, and on digit strings of 7 to 10 digits 0.98 (Table~\ref{tab:digits}). Tokenizer and parent family are confounded here, so the result is consistent with segmentation as the cause but does not prove it.
-% TODO (after the runs of docs/preregistration_digits.md): the preregistered digit-length probe and the
-% bfloat16 check of the 7B set go here (one or two sentences each).
+A byteified model is trained to group bytes into patches as its parent tokenizes \citep{minixhofer2026retrofitting}. The OLMo tokenizers split digit strings into tokens of three digits; Qwen3 has one token per digit. In the main runs the copy errors followed this difference (exploratory; Table~\ref{tab:segmentation}). Repeated digits cost the two Bolmo models 0.067 and 0.156 EM against their parents and Bwen-8B nothing (361 items), while repeated letters, which all three parents merge into longer tokens, cost all three byte models 0.20 to 0.28. And without noise, Bolmo-7B copied 1 of the 49 order IDs with 18 digits (parent: 49).
+
+We therefore preregistered a probe without noise (Figure~\ref{fig:probe}; Appendix~\ref{app:probe}): new strings of 6 to 22 characters as plain digits, as the same digits with hyphens, and as letters, 60 per cell. On the 180 plain digit strings of 14 to 22 digits, both OLMo parents are always correct. Bolmo-7B copies 56 of them (\negv0.689 [\negv0.756, \negv0.622]) and Bolmo-1B 102 (\negv0.433 [\negv0.506, \negv0.361]); neither copies one of the 60 strings with 22 digits. Bwen-8B and its parent copy all 180. The interface alone shows the same split: the Stage-1 models copy 0 (7B), 1 (1B) and 179 (8B) of the 180 strings. With hyphens the deficit disappears (Bolmo-7B: 300 of 300 strings), and all seven predictions are supported (Table~\ref{tab:probe_tests}). The first wrong digit is mostly the first digit of the fifth (7B) or sixth (1B) parent token (exploratory). The 7B deficit holds in bfloat16 (\negv0.717 [\negv0.783, \negv0.650]), as do the repeat and nukta disadvantages (Appendix~\ref{app:models}). Tokenizer and parent family are confounded, so segmentation is a consistent explanation of these errors, not a proven cause.
 
 \paragraph{Patch boundaries at 1B.}
-Bolmo-1B's repeat errors are count errors: of its 150 wrong answers in the repeat cell, 57 have the right characters but a run of wrong length, and 19 loop until the output budget ends (7B: 78 of 185 errors are count errors). We traced the 1B models with forced decoding of the gold on the 613 repeat items and on 413 clean items with runs (not preregistered; Appendix~\ref{app:predictions}). Bolmo's patch boundaries follow the parent's token boundaries at 96.1\% of identifier bytes. Runs whose input patching differs from the parent's tokens have far more count errors (0.307, 228 runs) than runs with the same patching (0.017, 1,481 runs); within character type and run length the difference is \pos0.195 [\pos0.127, \pos0.265]. With the parent's boundaries forced at the run in both the input and the output, the count errors on these runs fall by half (0.307 $\to$ 0.149); forcing only one side does not help (interaction \negv0.136 [\negv0.217, \negv0.052]), and one inverted boundary inside a run that Bolmo copied well raises its count errors from 0.013 to 0.142. In free generation with the parent's boundaries in the prompt, the final model's repeat EM does not change (\pos0.013 [\negv0.011, \pos0.039]), while Stage~1 gains 0.12--0.22 EM in nine of ten noise cells. So the boundaries contribute to the count errors but are not their only cause.
+Bolmo-1B's repeat errors are count errors: of its 150 wrong answers in the repeat cell, 57 have the right characters but a run of wrong length, and 19 loop until the output budget ends. We traced the 1B models with forced decoding of the gold (not preregistered; Appendix~\ref{app:predictions}). Bolmo's patch boundaries follow the parent's token boundaries at 96.1\% of identifier bytes. Runs whose input patching differs from the parent's tokens have far more count errors (0.307, 228 runs) than runs with the same patching (0.017, 1,481 runs). With the parent's boundaries forced at the run in both the input and the output, the count errors on these runs fall by half (0.307 $\to$ 0.149); forcing only one side does not help. In free generation with the parent's boundaries in the prompt, the final model's repeat EM does not change, while Stage~1 gains 0.12--0.22 EM in nine of ten noise cells. So the boundaries contribute to the count errors but are not their only cause.
 
 \subsection{Combining marks next to a nukta}
 \label{sec:marks}
@@ -315,15 +307,15 @@ The Stage-1 models read the same bytes as the final models, and they are the lea
 Byte models trained from scratch lose little under repeated or invisible characters (\S\ref{sec:related}). Retrofitted models keep their parent's segmentation \citep{kim2026rightbyte}, and our failures occur where this segmentation is hard to reproduce byte by byte: inside runs, inside long digit strings when the parent groups digits, and at combining marks. Distilled byte models show the same pattern \citep{bao2026distilling}. A byteified model is therefore not a safe replacement for its parent when identifiers or Devanagari text must be copied exactly, and the parent's tokenizer is a property to check before a model is byteified.
 
 \paragraph{The shots select copying or normalizing.}
-Writing the bytes of the text faithfully helps Bolmo-1B in copy mode and hurts it in canonical mode. The 8B models have both skills, and the shots decide which one they use; at 1B, for eight of ten noise types, the shots change the parent's noisy EM more than the byte model differs from it. Robustness claims should state which answer counts as correct, and with which examples. For identifiers in customer messages, both are needed: the clean form for look-up, the written form for quoting.
+Writing the bytes of the text faithfully helps Bolmo-1B in copy mode and hurts it in canonical mode. The 8B models have both skills, and the shots decide which one they use; at 1B, for eight of ten noise types, the shots change the parent's noisy EM more than the byte model differs from it. Robustness claims should state which answer counts as correct, and with which examples.
 
 \section{Conclusion}
 
-In a preregistered study of three byteified sets, we found no general advantage of the byte models in exact copying of noisy Indian text. The advantages of the 1B model depended on the shots; at 7B one remained, and at 8B none replicated. The disadvantages replicated and followed the parent's segmentation: miscounted repeated characters at all three sizes, long digit strings where the parent groups digits, and dropped combining marks before precomposed nukta letters in both Bolmo models. The Stage-1 checkpoints were less robust than their parents for most noise types. These failures show where byteification could improve.
+In a preregistered study of three byteified sets, we found no general advantage of the byte models in exact copying of noisy Indian text. The advantages of the 1B model depended on the shots; at 7B one remained, and at 8B none replicated. The disadvantages replicated and followed the parent's segmentation: miscounted repeated characters at all three sizes, long digit strings where the parent groups digits, and dropped combining marks before precomposed nukta letters in both Bolmo models. The Stage-1 checkpoints were less robust than their parents for most noise types.
 
 \section*{Limitations}
 
-We evaluate three model sets, all base models, with one instruction, two shot designs with one set of shots per item, and greedy decoding; the copy results depend on the shots (\S\ref{sec:results}). Canonical mode at 8B ran without Stage~1 and without \noise{antspeak}, \noise{drop} and \noise{repeat}, and at 7B we ran only copy mode with clean shots. The three sets differ in parent, tokenizer (only Qwen applies NFC), size and possibly Stage-2 data, so the differences between them are not an effect of size alone. No contrast isolates the byte interface: Stage~1 is trained to imitate the parent, Stage~2 also trains the interface, and the final $-$ parent contrast includes 39.3B tokens of training that the parent did not see; the continued-training control of the byteification paper is not public. The identifiers and the noise are synthetic, with one rate per noise type; T2 oversamples rare Devanagari features, so its results are for this item set, not for a random sample of MASSIVE. Items share carrier templates and words, and a cluster bootstrap changes some verdicts (Appendix~\ref{app:explore}). Some cells are small (\noise{space\_delete}: 108 items; nukta cells: 78--119; the 8B joiner effect rests on 19 draws), and several 8B cells are close to the ceiling. The 7B and 8B models ran in float16 on T4 GPUs instead of the released bfloat16. At 8B both gave the same answers on 25 of 25 prompts per model; at 7B the byte models' answers differed on 2 and 4 of 20 prompts, and float32 did not fit, so we cannot show that float16 gives the float32 answers (it had no overflow and was deterministic; Appendix~\ref{app:models}). The patch-boundary analysis is at 1B only, uses forced decoding and was not preregistered. The segmentation analysis of \S\ref{sec:repeats}, the analyses of \S\ref{sec:marks} and the final $-$ parent retention are exploratory; tokenizer and parent family are confounded (two tokenizers in three sets), and the result on long digit strings rests on 49 items of one format. We do not evaluate natural spelling variation, human-written noise or latency.
+We evaluate three model sets, all base models, with one instruction, two shot designs with one set of shots per item, and greedy decoding; the copy results depend on the shots (\S\ref{sec:results}). Canonical mode at 8B ran without Stage~1 and without \noise{antspeak}, \noise{drop} and \noise{repeat}, and at 7B we ran only copy mode with clean shots. The three sets differ in parent, tokenizer (only Qwen applies NFC), size and possibly Stage-2 data, so the differences between them are not an effect of size alone. No contrast isolates the byte interface: Stage~1 is trained to imitate the parent, Stage~2 also trains the interface, and the final $-$ parent contrast includes 39.3B tokens of training that the parent did not see; the continued-training control of the byteification paper is not public. The identifiers and the noise are synthetic, with one rate per noise type; T2 oversamples rare Devanagari features, so its results are for this item set, not for a random sample of MASSIVE. Items share carrier templates and words, and a cluster bootstrap changes some verdicts (Appendix~\ref{app:explore}). Some cells are small (\noise{space\_delete}: 108 items; nukta cells: 78--119; the 8B joiner effect rests on 19 draws), and several 8B cells are close to the ceiling. The 7B and 8B models ran in float16 on T4 GPUs instead of the released bfloat16. At 8B both gave the same answers on 25 of 25 prompts per model; at 7B the byte models' answers differed on 2 and 4 of 20 smoke prompts. A preregistered check ran three cells of the 7B set again in bfloat16: the repeat disadvantage, the nukta disadvantage and the digit-string deficit hold (Table~\ref{tab:dtype}), but the check does not cover the other 7B results. Float32 did not fit, so we cannot show that float16 gives the float32 answers (it had no overflow and was deterministic; Appendix~\ref{app:models}). The patch-boundary analysis is at 1B only, uses forced decoding and was not preregistered. The split of the repeat cell by character kind (\S\ref{sec:repeats}), the analyses of \S\ref{sec:marks} and the final $-$ parent retention are exploratory. Tokenizer and parent family are confounded (two tokenizers in three sets), so the string probe confirms the digit-string deficit but not its cause; the probe has one slot name, six carrier sentences and no noise. We do not evaluate natural spelling variation, human-written noise or latency.
 
 \section*{Ethics Statement}
 
@@ -401,6 +393,27 @@ All runs used free Kaggle notebooks with two NVIDIA T4 GPUs. Each run rebuilt th
 
 \paragraph{Precision at 7B.}
 In a smoke test on pilot items, float16 and bfloat16 gave the same answers on 20 of 20 prompts for Olmo~3 7B, but on 16 of 20 for Bolmo-7B-Stage1 and 18 of 20 for Bolmo-7B, mostly on the longest prompt. A float32 reference does not fit: the weights alone take 15.2 and 15.4 of 15.6~GB per GPU. In float16, no layer output of the byte models contained an infinite or NaN value on 72 pilot prompts (largest absolute activation: 684 for Stage~1, 201 for the final model; the float16 limit is 65,504), and a second run gave the same answers and gold losses. We therefore used float16, which has more precision than bfloat16 and took less than half the time. At 1B, float16 and float32 gave the same answers on 42 of 42 prompts.
+
+After the main runs we preregistered a check of the three 7B results that the paper uses (with the string probe; \texttt{scripts/dtype\_check\_7b.py}). The three 7B models ran three cells again in bfloat16, with all other settings the same: clean and \noise{repeat} for the identifiers \texttt{t1-00100}--\texttt{t1-00399} that have a repeat draw (406 prompts per model), clean and \noise{nukta\_precompose} (238), and the plain digit strings of the probe (300). Olmo~3 7B gave the same answer in both dtypes on all 944 prompts, and all three models on all Devanagari prompts. The answers of Bolmo-7B-Stage1 and Bolmo-7B differed on 35 and 14 of the 406 identifier prompts and on 17 and 51 of the 300 digit strings. Most of these answers are wrong in both dtypes, with different digits: an answer was correct in only one dtype on 18 of these 1,412 prompts. All three results hold in bfloat16 (Table~\ref{tab:dtype}). We still have no float32 reference, and the check covers three cells, not all 7B runs.
+
+\begin{table}[H]
+\centering
+\scriptsize
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}lccc@{}}
+\toprule
+ & Retention, & DiD, & EM, 14--22 \\
+ & \noise{repeat} & \noise{nukta\_prec.} & digits \\
+\midrule
+float16 & $-$0.191 & $-$0.361 & $-$0.689 \\
+ & [$-$0.251, $-$0.137] & [$-$0.446, $-$0.277] & [$-$0.756, $-$0.622] \\
+bfloat16 & $-$0.175 & $-$0.361 & $-$0.717 \\
+ & [$-$0.235, $-$0.120] & [$-$0.446, $-$0.277] & [$-$0.783, $-$0.650] \\
+\bottomrule
+\end{tabular}
+\caption{Final $-$ parent in the Bolmo-7B set in float16 and in bfloat16 on the same items (183 identifiers that both models copy correctly when clean, 119 Devanagari spans, 180 digit strings), with 95\% bootstrap intervals. Preregistered rule: a result holds if the bfloat16 estimate has the same sign and its interval does not contain 0.}
+\label{tab:dtype}
+\end{table}
 
 \paragraph{Input length.}
 Noise lengthens the subword input more than the byte input: under \noise{antspeak}, identifier contexts grow by a factor of 1.18 in bytes but 1.73 in OLMo-2 tokens (Qwen3: 1.37). A clean T1 context has 3.05 bytes per OLMo-2 token and 2.38 per Qwen3 token; a T2 context 2.56 and 2.76. We do not report speed: our T4 times are not representative of the byteified models' optimized kernels.
@@ -525,6 +538,7 @@ Noise type & A: final $-$ parent & B: Stage 1 $-$ parent & C: final $-$ Stage 1 
 \item 8B: the metric (NFC EM) was chosen after the smoke test, which ran 15 items of the main range (\texttt{t1-00100}--\texttt{t1-00104}, \texttt{t2-00100}--\texttt{t2-00109}). Without these items no verdict changes; the largest change of an estimate is 0.002.
 \item 8B: we did not predict a direction for \noise{space\_delete}, although its 1B DiD was significant, because an analysis of the 1B run had shown that the 1B effect came from errors on clean items. The 7B preregistration does the same.
 \item 7B: no deviations. The smoke and precision tests used only pilot items (T1 items 0--4, T2 items 0--9).
+\item String probe and bfloat16 check: no change of the design. The first 8B kernel stopped when a model download failed after the parent had run. A second kernel ran the same three commands; the parent gave the same 900 answers in both.
 \end{itemize}
 
 \section{Exploratory Reanalyses}
@@ -554,6 +568,23 @@ Noise type & En & Hi & En & Hi & En & Hi \\
 \caption{DiD, final $-$ parent, on identifiers in English (En; 466 clean items) and Hinglish (Hi; 434) carrier sentences (exploratory). $^{*}$95\% bootstrap interval without 0.}
 \label{tab:language}
 \end{table*}
+
+\begin{table}[H]
+\centering
+\footnotesize
+\setlength{\tabcolsep}{3.2pt}
+\begin{tabular}{@{}lccccc@{}}
+\toprule
+ & Digits & \multicolumn{2}{c}{Clean, 18 digits} & \multicolumn{2}{c}{Repeat: F $-$ P} \\
+\cmidrule(lr){3-4}\cmidrule(l){5-6}
+Set & per token & parent & final & digits & letters \\
+\midrule
+\tablerows{tables/segmentation.tex}
+\bottomrule
+\end{tabular}
+\caption{Segmentation of the parent and copy errors of the final model (exploratory). \emph{Digits per token}: parent tokenizer, digit strings of the identifiers. \emph{Clean, 18 digits}: EM on the 49 clean order IDs of the format \texttt{OD} + 18 digits. \emph{Repeat}: noisy EM, final $-$ parent (F $-$ P), on the items that both copy correctly when clean, by the kind of the repeated characters. $^{*}$95\% interval without 0.}
+\label{tab:segmentation}
+\end{table}
 
 \begin{table}[H]
 \centering
@@ -614,6 +645,47 @@ Noise type & Final $-$ parent retention & n & Final $-$ parent retention & n & C
 \label{tab:seven}
 \end{table*}
 
+\section{String Probe}
+\label{app:probe}
+
+We preregistered the probe after the exploratory segmentation analysis and before any probe run at 7B or 8B (tag \texttt{prereg-digits}). A generator with a fixed seed wrote 1,050 strings: five lengths (6, 10, 14, 18 and 22 characters) in three formats (plain digits; the same digits with a hyphen after every four; plain uppercase letters), 70 strings per cell. Each string is in one of six new carrier sentences (three English, three Hinglish) with the slot name \textit{reference code}. Ten strings per cell were smoke items; the other 60 are the main items (900 prompts per model). The prompt has the copy instruction and four clean shots of the same format and of any length. All other settings are those of the main runs of each set; the metric is strict EM. Before the freeze, the three 1B models ran the smoke items, and we saw their results (30 long plain digit strings: parent 1.00, Bolmo-1B 0.70). The predictions came from the main runs.
+
+Table~\ref{tab:probe_tests} gives the primary tests on the long plain digit strings (14, 18 and 22 digits; 180 strings), and Table~\ref{tab:probe} the exact match of every cell. Letter strings had no prediction, because all three parents merge letters into longer tokens.
+Bwen-8B and its parent copy all 180 long plain digit strings, so the interval of H7 has no width, and H5 and H6 have the estimates of H1 and H2. On the long letter strings all three final models are below their parents (\negv0.189 [\negv0.250, \negv0.128] at 1B, \negv0.267 [\negv0.333, \negv0.206] at 7B and \negv0.106 [\negv0.156, \negv0.061] at 8B), and all three Stage-1 models copy at most 5\% of them; Bwen-8B-Stage1 copies 2 of the 180 long letter strings but 179 of the 180 long digit strings.
+The wrong answers of the Bolmo models on the long plain digit strings are mostly too short (Bolmo-7B: 112 of 124; Bolmo-1B: 50 of 78). Both OLMo tokenizers split every plain digit string of the probe into tokens of three digits from the left. The first wrong digit is at index 12, the start of the fifth token, in 104 of the 124 wrong answers of Bolmo-7B, and at index 15 in 60 of the 78 of Bolmo-1B; for the Stage-1 models it is at index 9 (7B: 137 of 180) and 12 (1B: 163 of 179). This position analysis was not preregistered.
+
+\begin{table}[t]
+\centering
+\footnotesize
+\setlength{\tabcolsep}{2.2pt}
+\begin{tabular}{@{}lllcl@{}}
+\toprule
+ & Set & Contrast & Estimate [95\% CI] & Supp. \\
+\midrule
+\tablerows{tables/probe_tests.tex}
+\bottomrule
+\end{tabular}
+\caption{Preregistered tests of the string probe on the 180 plain digit strings of 14 to 22 digits (strict EM, paired bootstrap; H1--H6: Holm over the six tests). \emph{F $-$ P}: final $-$ parent EM, predicted $<0$. \emph{Hyphens}: F $-$ P with hyphens minus F $-$ P on the same plain digits, predicted $>0$. \emph{Set}: F $-$ P of the set minus F $-$ P of the Bwen-8B set, predicted $<0$. \emph{Equal}: the interval of F $-$ P is inside $\pm$0.05. \emph{Supp.}: prediction supported. $^{*}$Holm $p<0.05$.}
+\label{tab:probe_tests}
+\end{table}
+
+\begin{table*}[t]
+\centering
+\footnotesize
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}lr ccc ccc ccc@{}}
+\toprule
+ & & \multicolumn{3}{c}{Bolmo-1B set} & \multicolumn{3}{c}{Bolmo-7B set} & \multicolumn{3}{c}{Bwen-8B set} \\
+\cmidrule(lr){3-5}\cmidrule(lr){6-8}\cmidrule(l){9-11}
+Format & Length & parent & Stage 1 & final & parent & Stage 1 & final & parent & Stage 1 & final \\
+\midrule
+\tablerows{tables/probe.tex}
+\bottomrule
+\end{tabular}
+\caption{String probe: exact match per format and length (60 strings per cell; no noise).}
+\label{tab:probe}
+\end{table*}
+
 \section{Repeat Mechanism}
 \label{app:predictions}
 
@@ -624,7 +696,7 @@ Noise type & Final $-$ parent retention & n & Final $-$ parent retention & n & C
 \label{fig:repeat}
 \end{figure}
 
-The parent makes 22 count-only errors in the repeat cell, and in 22 of their 23 runs it writes the run with its clean length; this is again normalization. We did not trace the 7B models. For Stage~1, the parent's input boundaries alone help (0.470 $\to$ 0.261). One inverted boundary raises the misses of any kind at a run from 2\% to 61\%. The forced output boundaries come from the gold and can show where a run ends; but output-only forcing, which gives this information, does not help the final model significantly. We wrote the predictions of Table~\ref{tab:predictions} before each intervention run. Runs: identifier runs of two or more bytes, grouped by Bolmo's own input patching (same as the parent's tokens, or different). Predictions 5 and 6 were made for the final model only.
+At 7B, 78 of the 185 wrong answers of the byte model in the repeat cell are count errors. At 1B, the difference in count errors between runs with different and with the same patching is \pos0.195 [\pos0.127, \pos0.265] within character type and run length. Forcing the parent's boundaries on one side only does not help the final model (interaction \negv0.136 [\negv0.217, \negv0.052]), and one inverted boundary inside a run that Bolmo copied well raises its count errors from 0.013 to 0.142. The traces use the 613 repeat items and 413 clean items with runs; in free generation with the parent's boundaries in the prompt, the final model's repeat EM changes by \pos0.013 [\negv0.011, \pos0.039]. The parent makes 22 count-only errors in the repeat cell, and in 22 of their 23 runs it writes the run with its clean length; this is again normalization. We did not trace the 7B models. For Stage~1, the parent's input boundaries alone help (0.470 $\to$ 0.261). One inverted boundary raises the misses of any kind at a run from 2\% to 61\%. The forced output boundaries come from the gold and can show where a run ends; but output-only forcing, which gives this information, does not help the final model significantly. We wrote the predictions of Table~\ref{tab:predictions} before each intervention run. Runs: identifier runs of two or more bytes, grouped by Bolmo's own input patching (same as the parent's tokens, or different). Predictions 5 and 6 were made for the final model only.
 
 \begin{table}[H]
 \centering

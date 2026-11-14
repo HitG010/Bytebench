@@ -478,7 +478,7 @@ def fig_probe(data: dict, out: Path) -> None:
     """Exact match on plain digit strings by length: parent, Stage 1 and final model of each set; the final
     model also on the same digits with separators."""
     sizes = [s for s in ("1B", "7B", "8B") if s in data["accuracy"]]
-    fig, axes = plt.subplots(1, len(sizes), figsize=(3.03, 1.55), sharey=True, gridspec_kw={"wspace": 0.12}, squeeze=False)
+    fig, axes = plt.subplots(1, len(sizes), figsize=(3.03, 1.55), sharey=True, gridspec_kw={"wspace": 0.17}, squeeze=False)
     for k, (ax, size) in enumerate(zip(axes[0], sizes)):
         ax.spines[["top", "right"]].set_visible(False)
         ax.grid(axis="y", color=GRID, linewidth=0.5)
@@ -644,7 +644,7 @@ def table_probe(probe: dict, out: Path) -> None:
     """String probe (docs/preregistration_digits.md).
 
     probe.tex (appendix): exact match per format and length, for the three models of each set.
-    probe_tests.tex (appendix): the six primary tests and the equivalence test.
+    probe_tests.tex (appendix): the six primary tests and the equivalence test (star: Holm p < 0.05).
     """
     sizes = [s for s in ("1B", "7B", "8B") if s in probe["accuracy"]]
     label = {"digits": "Digits", "grouped": "With hyphens", "letters": "Letters"}
@@ -659,20 +659,20 @@ def table_probe(probe: dict, out: Path) -> None:
     (out / "probe.tex").write_text("\n".join(lines).rstrip() + "\n")
 
     name = {"1B": "Bolmo-1B", "7B": "Bolmo-7B", "8B": "Bwen-8B"}
-    text = {"H1": ("7B", "final $-$ parent", "$<0$"), "H2": ("1B", "final $-$ parent", "$<0$"),
-            "H3": ("7B", "hyphens $-$ plain", "$>0$"), "H4": ("1B", "hyphens $-$ plain", "$>0$"),
-            "H5": ("7B", "set $-$ Bwen-8B set", "$<0$"), "H6": ("1B", "set $-$ Bwen-8B set", "$<0$")}
+    text = {"H1": ("7B", "F $-$ P"), "H2": ("1B", "F $-$ P"), "H3": ("7B", "Hyphens"), "H4": ("1B", "Hyphens"),
+            "H5": ("7B", "Set"), "H6": ("1B", "Set")}
+    short = {"supported": "yes", "not supported": "no", "opposite": "no (opp.)"}
     lines = []
-    for h, (size, contrast, pred) in text.items():
+    for h, (size, contrast) in text.items():
         if h in probe["tests"]:
             v, lo, hi, _, holm_p, verdict = probe["tests"][h]
-            p_text = "$<$0.0001" if holm_p < 0.0001 else f"{holm_p:.3g}"
-            lines.append(f"{h} & {name[size]} & {contrast} & {pred} & {_num(v)} [{_num(lo)}, {_num(hi)}] & {p_text} & "
-                         f"{verdict} \\\\")
+            star = "$^{*}$" if holm_p < 0.05 else ""
+            lines.append(f"{h} & {name[size]} & {contrast} & {_num(v)} [{_num(lo)}, {_num(hi)}]{star} & {short[verdict]} \\\\")
     if probe.get("equivalence"):
         v, lo, hi, _, ok = probe["equivalence"]
-        lines.append(f"H7 & Bwen-8B & final $-$ parent & in $\\pm$0.05 & {_num(v)} [{_num(lo)}, {_num(hi)}] & -- & "
-                     f"{'supported' if ok else 'not supported'} \\\\")
+        est = "0.000" if abs(v) < 0.0005 else _num(v)
+        zero = lambda x: "0.000" if abs(x) < 0.0005 else _num(x)  # noqa: E731
+        lines.append(f"H7 & Bwen-8B & Equal & {est} [{zero(lo)}, {zero(hi)}] & {'yes' if ok else 'no'} \\\\")
     (out / "probe_tests.tex").write_text("\n".join(lines) + "\n")
 
 
