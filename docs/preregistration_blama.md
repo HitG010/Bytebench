@@ -1,8 +1,8 @@
 # Preregistration: string probe on the Blama-8B set
 
-**Status: DRAFT (14 November 2026). Not frozen.** Three points are open before the freeze: the tokenizer check
-(section 2), the smoke test (section 9) and the approval of the student. No Blama model and no Llama 3 model has run
-in this project. After the freeze: git tag `prereg-blama`, together with `scripts/confirmatory_blama.py`,
+**Status: DRAFT (15 November 2026). Not frozen.** Two points are open before the freeze: the smoke test
+(section 9) and the approval of the student. The tokenizer check (section 2) is done. No Blama model and no
+Llama 3 model has run in this project. After the freeze: git tag `prereg-blama`, together with `scripts/confirmatory_blama.py`,
 `scripts/digit_tokens.py` and `kaggle/strings/`.
 
 Based on the string probe of the three other sets (`docs/preregistration_digits.md`, results in
@@ -32,10 +32,12 @@ of digits in each token of the 300 plain digit strings of the main items.
 |---|---|---|
 | OLMo-2 1B, Olmo 3 7B | 2.80 | 3-3-3-3-3-3 (all strings) |
 | Qwen3-8B-Base | 1.00 | one token per digit (all strings) |
-| Meta-Llama-3-8B | **open** | **open** |
+| Meta-Llama-3-8B | 2.80 | 3-3-3-3-3-3 (all strings) |
 
-**The predictions of section 6 apply only if the Llama 3 tokenizer has more than 2 digits per token on these
-strings.** If it has fewer, we write new predictions before any model runs.
+Result (15 November 2026): the Llama 3 tokenizer splits each of the 300 strings as the OLMo tokenizers do, in
+tokens of three digits from the left (6 digits: 3-3; 10: 3-3-3-1; 14: 3-3-3-3-2; 22: 3-3-3-3-3-3-3-1). The
+condition that we wrote before this check (more than 2 digits per token) is true, so the predictions of section 6
+apply.
 
 ## 3. Data
 
