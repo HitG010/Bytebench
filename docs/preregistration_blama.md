@@ -1,9 +1,10 @@
 # Preregistration: string probe on the Blama-8B set
 
-**Status: DRAFT (15 November 2026). Not frozen.** One point is open before the freeze: the approval of the
-student. The tokenizer check (section 2) and the smoke test (section 9) are done. No Blama model and no Llama 3
-model has run a string of 14 or more characters in this project. After the freeze: git tag `prereg-blama`, together with `scripts/confirmatory_blama.py`,
-`scripts/digit_tokens.py` and `kaggle/strings/`.
+**Status: FROZEN (15 November 2026).** Git tag `prereg-blama`, together with `scripts/confirmatory_blama.py`,
+`scripts/digit_tokens.py` and `kaggle/strings/`. The student approved the document before the freeze. The
+tokenizer check (section 2) and the smoke test (section 9) were done before the freeze. At the time of the freeze,
+no Blama model and no Llama 3 model has run a string of 14 or more characters in this project. Code build of the
+main kernel: `f9017699cac4`.
 
 Based on the string probe of the three other sets (`docs/preregistration_digits.md`, results in
 `docs/main_digits.md`). We know all results of that probe.
