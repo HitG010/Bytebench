@@ -146,7 +146,7 @@ Source: Minixhofer et al., "Retrofitting language models to operate over bytes",
   - [ ] Phase B2 (Kaggle; `docs/preregistration_digits.md`, tag `prereg-digits` before the runs):
     - [x] String probe on the three sets (`kaggle/strings/`, kernels `1b`, `7b`, `8b`; `scripts/confirmatory_digits.py`): all seven predictions supported (`docs/main_digits.md`).
     - [x] Bfloat16 check of the Bolmo-7B set (kernel `7b-bf16`; `scripts/dtype_check_7b.py`): the three results hold (`docs/main_digits.md`, section 7).
-    - [ ] String probe on the Blama-8B set (Llama 3 parent: separates the tokenizer from parent family and size). Draft: `docs/preregistration_blama.md`; code: `scripts/confirmatory_blama.py`, `scripts/digit_tokens.py`, kernels `blama-smoke`, `blama`, `blama-bf16`. Open: access to `meta-llama/Meta-Llama-3-8B`, the tokenizer check, the smoke test, the freeze (tag `prereg-blama`).
+    - [x] String probe on the Blama-8B set (Llama 3 parent: separates the tokenizer from parent family and size; `docs/preregistration_blama.md`, tag `prereg-blama`; kernels `blama-smoke`, `blama`, `blama-bf16`; `scripts/confirmatory_blama.py`, `scripts/digit_tokens.py`, `scripts/dtype_check_blama.py`): the Llama 3 tokenizer groups digits by three; all three predictions supported (final − parent −0.350), and the deficit holds in bfloat16 (`docs/main_blama.md`).
     - [ ] Optional: prompt and shot-seed variants, three noise rates.
   - [ ] Phase C (release; done: `LICENSE` (MIT), `docs/dataset_card.md`): CITATION.cff, data on Hugging Face with a Zenodo DOI, README update, pinned environment, preregistration tags on GitHub, anonymous repository for review, `[review]` mode.
 - [ ] Submit to the next suitable venue (section 6.1).
