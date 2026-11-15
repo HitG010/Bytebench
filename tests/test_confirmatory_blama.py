@@ -82,3 +82,14 @@ class Tok:
 def test_token_sizes_counts_only_the_span():
     assert token_sizes(Tok(), "ab ", "1234567", " cd") == (3, 3, 1)   # tokens: "ab ", "123", "456", "7 c", "d"
     assert token_sizes(Tok(), "a", "12345", "") == (2, 3)             # tokens: "a12", "345"
+
+
+def test_bfloat16_rule():
+    from dtype_check_blama import holds
+
+    from bytebench.stats import paired_bootstrap
+
+    deficit, none = paired_bootstrap(np.array([-1.0] * 30 + [0.0] * 30)), paired_bootstrap(np.array([-1.0, 1.0] * 30))
+    assert holds(deficit, deficit)
+    assert not holds(deficit, none)                                        # interval contains 0
+    assert not holds(deficit, paired_bootstrap(np.array([1.0] * 30 + [0.0] * 30)))  # other sign
