@@ -41,8 +41,8 @@ from bytebench.schema import read_jsonl  # noqa: E402
 from bytebench.stats import holm, paired_bootstrap  # noqa: E402
 
 # Validated categorical slots (light surface): 1B, 7B and 8B (also told apart by marker); answer types.
-SIZE = {"1B": "#2a78d6", "7B": "#1baf7a", "8B": "#eb6834"}
-MARKER = {"1B": "o", "7B": "^", "8B": "s"}
+SIZE = {"1B": "#2a78d6", "7B": "#1baf7a", "8B": "#eb6834", "8B-L": "#6250d6"}
+MARKER = {"1B": "o", "7B": "^", "8B": "s", "8B-L": "D"}
 ANSWER = {"as written": "#6250d6", "clean form": "#1baf7a", "other": "#a3a29c"}
 INK, INK2, GRID = "#0b0b0b", "#52514e", "#e4e3df"
 COLUMN = {"font.size": 8.5, "axes.titlesize": 8.5, "xtick.labelsize": 7.5, "ytick.labelsize": 7.5, "legend.fontsize": 7.5}
@@ -51,7 +51,8 @@ T1_ORDER = ["antspeak", "random_case", "separator_swap", "homoglyph", "space_del
             "space_insert", "drop", "zero_width", "repeat"]
 T2_ORDER = ["joiner_insert", "zero_width", "vowel_split", "punct_insert", "nukta_decompose", "nukta_precompose"]
 SETS = {"1B": "Bolmo-1B set (parent OLMo-2 1B)", "7B": "Bolmo-7B set (parent Olmo-3 7B)",
-        "8B": "Bwen-8B set (parent Qwen3-8B-Base)"}
+        "8B": "Bwen-8B set (parent Qwen3-8B-Base)", "8B-L": "Blama-8B set (parent Llama 3 8B)"}
+PROBE_ORDER = ("1B", "7B", "8B-L", "8B")  # the string probe: three sets whose parents group digits, then Bwen-8B
 
 
 def style() -> None:
@@ -451,9 +452,10 @@ def fig_answers(data: dict, out: Path) -> None:
     plt.close(fig)
 
 
-def probe_data(folder: str, data: str) -> dict:
+def probe_data(folder: str, data: str, blama: str | None = None) -> dict:
     """String probe (docs/preregistration_digits.md): {set: {format: {length: {role: EM}}}}, the primary tests
-    and the equivalence test. Empty if the records are not here."""
+    and the equivalence test. Empty if the records are not here. With the records of the Blama-8B set
+    (docs/preregistration_blama.md): its accuracy as set "8B-L" and its three tests."""
     from confirmatory_digits import METRIC, TASK, equivalence, primary, tables, with_meta
     from confirmatory_digits import SETS as PROBE_SETS
 
@@ -461,15 +463,23 @@ def probe_data(folder: str, data: str) -> dict:
         return {}
     rows = with_meta(load(Path(folder) / TASK), Path(data))
     em, item = tables(rows)
+    extra = []
+    if blama and (Path(blama) / TASK).exists():
+        extra = with_meta(load(Path(blama) / TASK), Path(data))
     cells: dict = {}
-    for r in rows:
-        cells.setdefault(PROBE_SETS[r["triplet"]][0], {}).setdefault(r["format"], {}).setdefault(
+    for r in rows + extra:
+        cells.setdefault(PROBE_SETS[r["triplet"]][0] if r["triplet"] in PROBE_SETS else "8B-L", {}).setdefault(r["format"], {}).setdefault(
             str(r["length"]), {}).setdefault(r["role"], []).append(float(r[METRIC]))
     acc = {size: {fmt: {n: {role: float(np.mean(v)) for role, v in d.items()} for n, d in by.items()}
                   for fmt, by in fmts.items()} for size, fmts in cells.items()}
     tests = {h["name"]: [h["est"].value, h["est"].lo, h["est"].hi, h["est"].n, h["holm"], h["verdict"]]
              for h in primary(em, item)}
     eq = equivalence(em, item)
+    if extra:
+        from confirmatory_blama import primary as primary_blama
+
+        tests |= {h["name"]: [h["est"].value, h["est"].lo, h["est"].hi, h["est"].n, h["holm"], h["verdict"]]
+                  for h in primary_blama(*tables(rows + extra))}
     return {"accuracy": acc, "tests": tests,
             "equivalence": None if eq is None else [eq[0].value, eq[0].lo, eq[0].hi, eq[0].n, eq[1]]}
 
@@ -477,8 +487,8 @@ def probe_data(folder: str, data: str) -> dict:
 def fig_probe(data: dict, out: Path) -> None:
     """Exact match on plain digit strings by length: parent, Stage 1 and final model of each set; the final
     model also on the same digits with separators."""
-    sizes = [s for s in ("1B", "7B", "8B") if s in data["accuracy"]]
-    fig, axes = plt.subplots(1, len(sizes), figsize=(3.03, 1.55), sharey=True, gridspec_kw={"wspace": 0.17}, squeeze=False)
+    sizes = [s for s in PROBE_ORDER if s in data["accuracy"]]
+    fig, axes = plt.subplots(1, len(sizes), figsize=(3.03, 1.55), sharey=True, gridspec_kw={"wspace": 0.14}, squeeze=False)
     for k, (ax, size) in enumerate(zip(axes[0], sizes)):
         ax.spines[["top", "right"]].set_visible(False)
         ax.grid(axis="y", color=GRID, linewidth=0.5)
@@ -496,12 +506,12 @@ def fig_probe(data: dict, out: Path) -> None:
         line("digits", "final", color=SIZE[size], linewidth=1.3, marker=MARKER[size], markersize=3.2, label="final")
         line("grouped", "final", color=SIZE[size], linewidth=0.9, linestyle="--", marker=MARKER[size], markersize=2.4,
              markerfacecolor="white", label="final, with hyphens")
-        ax.set_xticks(x)
+        ax.set_xticks(x, [str(v) if v in (x[0], x[len(x) // 2], x[-1]) else "" for v in x])
         ax.set_ylim(-0.04, 1.04)
-        ax.set_title(f"({'abc'[k]}) {SETS[size].split(' set')[0]}", loc="left")
+        ax.set_title(SETS[size].split(" set")[0], loc="center")
         ax.tick_params(axis="both", length=2.5, width=0.6)
     axes[0][0].set_ylabel("Exact match")
-    axes[0][len(sizes) // 2].set_xlabel("Digits in the string")
+    fig.supxlabel("Digits in the string", y=-0.13, fontsize=plt.rcParams["axes.labelsize"])
     handles = [Line2D([], [], color=INK2, linewidth=1.0, marker="o", markersize=2.6, label="parent"),
                Line2D([], [], color=INK, linewidth=1.3, marker="o", markersize=3.2, label="final"),
                Line2D([], [], color=INK, linewidth=0.9, linestyle=":", marker="o", markersize=2.2, label="Stage 1"),
@@ -644,9 +654,10 @@ def table_probe(probe: dict, out: Path) -> None:
     """String probe (docs/preregistration_digits.md).
 
     probe.tex (appendix): exact match per format and length, for the three models of each set.
-    probe_tests.tex (appendix): the six primary tests and the equivalence test (star: Holm p < 0.05).
+    probe_tests.tex (appendix): the six primary tests and the equivalence test of the first probe, and the three
+    tests of the Blama-8B set (star: Holm p < 0.05).
     """
-    sizes = [s for s in ("1B", "7B", "8B") if s in probe["accuracy"]]
+    sizes = [s for s in PROBE_ORDER if s in probe["accuracy"]]
     label = {"digits": "Digits", "grouped": "With hyphens", "letters": "Letters"}
     lines = []
     for fmt in ("digits", "grouped", "letters"):
@@ -673,6 +684,14 @@ def table_probe(probe: dict, out: Path) -> None:
         est = "0.000" if abs(v) < 0.0005 else _num(v)
         zero = lambda x: "0.000" if abs(x) < 0.0005 else _num(x)  # noqa: E731
         lines.append(f"H7 & Bwen-8B & Equal & {est} [{zero(lo)}, {zero(hi)}] & {'yes' if ok else 'no'} \\\\")
+    blama = {"B1": "F $-$ P", "B2": "Hyphens", "B3": "Set"}
+    if any(h in probe["tests"] for h in blama):
+        lines.append("\\midrule")
+    for h, contrast in blama.items():
+        if h in probe["tests"]:
+            v, lo, hi, _, holm_p, verdict = probe["tests"][h]
+            star = "$^{*}$" if holm_p < 0.05 else ""
+            lines.append(f"{h} & Blama-8B & {contrast} & {_num(v)} [{_num(lo)}, {_num(hi)}]{star} & {short[verdict]} \\\\")
     (out / "probe_tests.tex").write_text("\n".join(lines) + "\n")
 
 
@@ -706,6 +725,7 @@ def main() -> None:
     ap.add_argument("--segmentation", default="results/exploratory/segmentation.json",
                     help="output of scripts/exploratory_segmentation.py (Figure 2b, segmentation tables)")
     ap.add_argument("--probe", default="results/strings_main", help="string probe records (docs/preregistration_digits.md)")
+    ap.add_argument("--probe-blama", default="results/strings_blama", help="string probe records of the Blama-8B set")
     ap.add_argument("--probe-data", default="data/processed/tp_strings.jsonl")
     ap.add_argument("--out", default="paper/figures")
     ap.add_argument("--cached", action="store_true", help="plot from figure_data.json; do not compute again")
@@ -720,7 +740,7 @@ def main() -> None:
         data = {"effects": effect_data(args), "canonical": canonical_data(args), "repeat": repeat_data(args),
                 "shots": shots_data(args), "seven": seven_data(args),
                 "rq2": {"1B": rq2_data(args.canonical, "bolmo1b", "em_strict"), "8B": rq2_data(args.canonical_8b, "bwen8b", "em_nfc")}}
-        data["probe"] = probe_data(args.probe, args.probe_data)
+        data["probe"] = probe_data(args.probe, args.probe_data, args.probe_blama)
         cache.write_text(json.dumps(data, indent=1, ensure_ascii=False) + "\n")
     seg = json.loads(Path(args.segmentation).read_text())
     style()
