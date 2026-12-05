@@ -50,7 +50,7 @@ COLUMN = {"font.size": 8.5, "axes.titlesize": 8.5, "xtick.labelsize": 7.5, "ytic
 T1_ORDER = ["antspeak", "random_case", "separator_swap", "homoglyph", "space_delete", "punct_insert",
             "space_insert", "drop", "zero_width", "repeat"]
 T2_ORDER = ["joiner_insert", "zero_width", "vowel_split", "punct_insert", "nukta_decompose", "nukta_precompose"]
-SETS = {"1B": "Bolmo-1B set (parent OLMo-2 1B)", "7B": "Bolmo-7B set (parent Olmo-3 7B)",
+SETS = {"1B": "Bolmo-1B set (parent OLMo-2 1B)", "7B": "Bolmo-7B set (parent Olmo 3 7B)",
         "8B": "Bwen-8B set (parent Qwen3-8B-Base)", "8B-L": "Blama-8B set (parent Llama 3 8B)"}
 PROBE_ORDER = ("1B", "7B", "8B-L", "8B")  # the string probe: three sets whose parents group digits, then Bwen-8B
 
@@ -531,7 +531,7 @@ def _num(x: float) -> str:
 
 def table_clean(data: dict, out: Path) -> None:
     """Clean exact match per model (1B and 7B: strict EM; 8B: NFC EM, and strict EM for T2)."""
-    names = {"1B": ("OLMo-2 1B", "Bolmo-1B-Stage1", "Bolmo-1B"), "7B": ("Olmo-3 7B", "Bolmo-7B-Stage1", "Bolmo-7B"),
+    names = {"1B": ("OLMo-2 1B", "Bolmo-1B-Stage1", "Bolmo-1B"), "7B": ("Olmo 3 7B", "Bolmo-7B-Stage1", "Bolmo-7B"),
              "8B": ("Qwen3-8B-Base", "Bwen-8B-Stage1", "Bwen-8B")}
     lines = []
     for size in ("1B", "7B", "8B"):
