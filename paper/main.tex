@@ -1,23 +1,6 @@
-% Paper draft: byteified LLMs on noisy Indian identifiers and Devanagari text.
-%
-% Build (XeLaTeX, because of the Devanagari examples):
-%     cd paper && latexmk -xelatex -outdir=../build/paper main.tex
-% Figures and the generated tables (figures/*.pdf, tables/*.tex):
-%     python scripts/make_figures.py
-% Every number in the text comes from docs/main_t1.md, docs/main_canonical.md, docs/main_t2.md,
-% docs/repeat_mechanism.md and docs/main_8b.md, from figures/figure_data.json, or (exploratory
-% analyses) from results/exploratory/exploratory.md (python scripts/exploratory.py; docs/exploratory.md).
-% Noisy shots and canonical mode at 8B: docs/main_noisy_shots.md, docs/main_canonical_8b.md.
-% Segmentation, final - parent retention, log-odds scale, carrier language, nukta letters in MASSIVE (exploratory):
-% results/exploratory/segmentation.md (python scripts/exploratory_segmentation.py; docs/exploratory_segmentation.md).
-% String probe and bfloat16 check of the 7B set (preregistered): docs/main_digits.md
-% (python scripts/confirmatory_digits.py --results results/strings_main; python scripts/dtype_check_7b.py).
-% String probe on the Blama-8B set (preregistered): docs/main_blama.md
-% (python scripts/confirmatory_blama.py; python scripts/dtype_check_blama.py).
-%
-% "preprint" shows the author and page numbers. Change it to "review" for an anonymous submission.
 \documentclass[11pt]{article}
-\usepackage[preprint]{acl}
+% "review": anonymous, with line numbers. "preprint": author and page numbers. See README.md.
+\usepackage[review]{acl}
 
 \usepackage{amsmath}
 \usepackage{fontspec}
@@ -65,6 +48,8 @@
 \raggedbottom  % no stretched gaps between paragraphs when a heading moves to the next column
 % Generated table rows (scripts/make_figures.py); the primitive \input is expandable inside a tabular.
 \makeatletter\newcommand{\tablerows}[1]{\@@input #1 }\makeatother
+% Anonymous mirror of the code, data and preregistrations. Replace the placeholder before submission (README.md).
+\newcommand{\coderepo}{\url{https://anonymous.4open.science/r/bytebench-XXXX}}
 
 \title{A Byte Interface Is Not Enough: A Preregistered Study of Byteified LLMs\\
 on Noisy Indian Identifiers and Devanagari Text}
@@ -321,16 +306,19 @@ We evaluate three model sets (a fourth only in the string probe), all base model
 
 \section*{Ethics Statement}
 
-All identifiers are randomly generated, and no Aadhaar or PAN numbers are included. Some generated values can still match real ones by chance: the phone numbers are in allocated Indian mobile ranges, the UPI IDs use real payment handles, and the vehicle numbers and IFSC codes follow the real formats. The dataset card of the released data states this (\texttt{docs/dataset\_card.md}).
+All identifiers are randomly generated, and no Aadhaar or PAN numbers are included. Some generated values can still match real ones by chance: the phone numbers are in allocated Indian mobile ranges, the UPI IDs use real payment handles, and the vehicle numbers and IFSC codes follow the real formats. The dataset card of the released data states this (\texttt{docs/dataset\_card.md}; code, data and preregistrations: \coderepo).
 T2 contains person names from MASSIVE, a public dataset released under CC BY 4.0. All models are publicly released checkpoints used under their licenses. Invisible characters and homoglyphs are known attack vectors; our results concern copying accuracy and do not give new attack methods.
 
 \paragraph{Use of AI assistants.}
-% TODO (author): check that this statement is accurate and complete before submission.
 We used Claude (Anthropic), an AI assistant, to write and review code, to search and check the literature, and to draft and edit the text. The author chose the topic, approved the study design and each preregistration before its run, and is responsible for all content.
 
+% Acknowledgments: not in the anonymous review version.
+\makeatletter
+\ifacl@finalcopy
 \section*{Acknowledgments}
-% TODO (author): project guide and compute acknowledgments.
 We thank Ai2 for releasing the Stage-1 checkpoints, which made this study possible, and Kaggle for free GPU time.
+\fi
+\makeatother
 
 \bibliography{references}
 
