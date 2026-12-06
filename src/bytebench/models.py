@@ -273,10 +273,50 @@ class _ForcedBytes(LogitsProcessor):
         return scores + mask
 
 
+class _OutputBoundaries(LogitsProcessor):
+    """Free greedy generation in which a rule forces Bolmo's boundary choice for each output byte.
+
+    At each step the byte is the model's own greedy choice (the byte of the highest-scoring id, as in plain
+    greedy decoding); ``rule(bytes written so far, byte)`` then keeps only its fused id (True: the byte ends
+    a patch), only its plain id (False), or both (None: the model chooses). Records each output byte and
+    whether it ends a patch. Bolmo's first decoding step re-emits the last prompt byte; it is not changed.
+    """
+
+    def __init__(self, offset: int, rule):
+        self.off, self.fused, self.rule = offset, 2 * offset + 256, rule
+        self.calls = 0
+        self.written = bytearray()
+        self.patch_ends: list[bool] = []
+        self.forced = 0
+
+    def __call__(self, input_ids, scores):
+        self.calls += 1
+        if self.calls == 1:
+            return scores
+        top = int(scores[0].argmax())
+        if self.off <= top < self.off + 256:
+            b, fused = top - self.off, False
+        elif self.fused <= top < self.fused + 256:
+            b, fused = top - self.fused, True
+        else:  # a special id (EOS): leave it
+            return scores
+        end = self.rule(bytes(self.written), b)
+        self.written.append(b)
+        self.patch_ends.append(fused if end is None else end)
+        if end is None or end == fused:
+            return scores
+        self.forced += 1
+        mask = torch.full_like(scores, float("-inf"))
+        mask[0, (self.fused if end else self.off) + b] = 0
+        return scores + mask
+
+
 @dataclass
 class BatchOutput:
     texts: list[str]  # raw generated text, before clean_prediction
     seconds: float  # wall-clock for the whole batch
+    patch_ends: list[bool] | None = None  # with output_rule: per output byte, True if it ends a patch
+    forced_out: int | None = None  # with output_rule: output bytes whose boundary choice the rule changed
 
 
 class LoadedModel:
@@ -301,14 +341,17 @@ class LoadedModel:
 
     @torch.no_grad()
     def generate(self, prompts: list[str], max_new_bytes: int, stop: str = "\n",
-                 prefill_ends: list[bool | None] | None = None) -> BatchOutput:
+                 prefill_ends: list[bool | None] | None = None, output_rule=None) -> BatchOutput:
         """Greedy generation until ``stop`` or ``max_new_bytes``.
 
         ``prefill_ends`` (byte models, one prompt only): patch ends to force in the prefill, one per
         UTF-8 byte of the prompt; None lets the model choose. The last prompt byte must be None:
-        Bolmo decides it in its first decoding step. The output patches stay the model's own.
+        Bolmo decides it in its first decoding step.
+        ``output_rule`` (byte models, one prompt only): forces the boundary choice of each output byte
+        (``_OutputBoundaries``; ``bytebench.digits.output_rule``). Without it the output patches stay
+        the model's own.
         """
-        from transformers import StoppingCriteriaList
+        from transformers import LogitsProcessorList, StoppingCriteriaList
 
         prefill = {}
         if prefill_ends is not None:
@@ -316,6 +359,11 @@ class LoadedModel:
             if not self.is_byte or len(prompts) != 1 or len(prefill_ends) != n or prefill_ends[-1] is not None:
                 raise ValueError("prefill_ends: byte models, one prompt, one flag per byte, last flag None")
             prefill = {i + 1: v for i, v in enumerate(prefill_ends[:-1]) if v is not None}  # position 0 is BOS
+        bounds = None
+        if output_rule is not None:
+            if not self.is_byte or len(prompts) != 1:
+                raise ValueError("output_rule: byte models, one prompt")
+            bounds = _OutputBoundaries(self.tokenizer.offset, output_rule)
         tok = self.tokenizer
         enc = tok(prompts, return_tensors="pt", padding=True)
         input_ids = enc["input_ids"].to(self.device)
@@ -325,6 +373,8 @@ class LoadedModel:
         t0 = time.perf_counter()
         if self.is_byte:
             criteria = StoppingCriteriaList([StopOnString(tok, stop, prompt_len=0)])
+            if bounds is not None:
+                common["logits_processor"] = LogitsProcessorList([bounds])
             with self._prefill_override(prefill):
                 out = self.model.generate(input_ids, stopping_criteria=criteria, **common)
         else:
@@ -350,7 +400,12 @@ class LoadedModel:
                 texts.append(tok.decode(row[n_prompt:], skip_special_tokens=True))
         else:
             texts = tok.batch_decode(out[:, input_ids.shape[1] :], skip_special_tokens=True)
-        return BatchOutput(texts, seconds)
+        if bounds is None:
+            return BatchOutput(texts, seconds)
+        written = bytes(bounds.written).decode("utf-8", errors="replace")
+        if not written.startswith(texts[0]):
+            raise RuntimeError(f"output rule went out of step: recorded {written!r}, generated {texts[0]!r}")
+        return BatchOutput(texts, seconds, bounds.patch_ends, bounds.forced)
 
     def _sync(self) -> None:
         for device in self.sync_devices:

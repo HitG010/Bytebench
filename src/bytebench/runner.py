@@ -10,6 +10,7 @@ import time
 from pathlib import Path
 from typing import Iterable, Sequence
 
+from . import digits
 from .metrics import clean_prediction, score, strip_marks
 from .perturb import PerturbSpec
 from .prompts import answer_text, build_prompt, select_matched_shots, select_shots, shots_label
@@ -47,6 +48,22 @@ def check_prefill_forcing(lm, prompt: str, max_new_bytes: int, stop: str = "\n")
     forced = lm.generate([prompt], max_new_bytes, stop, prefill_ends=own).texts[0]
     if forced != free:
         raise RuntimeError(f"forcing the model's own prefill boundaries changed the output: {forced!r} vs {free!r}")
+    return free
+
+
+def check_digit_forcing(lm, prompt: str, max_new_bytes: int, stop: str = "\n") -> str:
+    """The forcing mechanisms alone must not change the output (docs/preregistration_force_digits.md).
+
+    Free generation, generation with the model's own prefill boundaries forced, and generation with an output
+    rule that forces nothing must give the same output; the rule must record one flag per output byte.
+    Returns the free output.
+    """
+    free = check_prefill_forcing(lm, prompt, max_new_bytes, stop)
+    out = lm.generate([prompt], max_new_bytes, stop, output_rule=digits.free_rule)
+    if out.texts[0] != free or out.forced_out:
+        raise RuntimeError(f"an output rule that forces nothing changed the output: {out.texts[0]!r} vs {free!r}")
+    if len(out.patch_ends) < len(free.encode("utf-8")):
+        raise RuntimeError("the output rule recorded fewer flags than output bytes")
     return free
 
 
@@ -96,11 +113,14 @@ def run_model(
     shots: str = "clean",
     noisy_shots: int | None = None,
     deadline: float | None = None,
+    boundaries: str | None = None,
 ) -> int:
     """``prefill_tokenizer``: if given, byte models use its token ends as prefill boundaries (batch size 1).
     ``shots``: clean (the same clean shots for every draw) or matched (``_jobs``); ``noisy_shots``:
     with matched shots, how many show the noise (default: all). ``deadline``: Unix time after which no
-    new batch starts; a later run continues from the records (Kaggle stops a kernel at 12 hours)."""
+    new batch starts; a later run continues from the records (Kaggle stops a kernel at 12 hours).
+    ``boundaries``: byte models, batch size 1: forced patch ends on digit runs (``bytebench.digits``); the
+    record holds the condition, the forced flags and the output patch ends."""
     out_path = Path(out_path)
     done = _done_keys(out_path)
     label = lambda sp: "clean" if sp is None else shots_label(sp)  # noqa: E731
@@ -120,7 +140,21 @@ def run_model(
         ]
         budgets = [byte_budget(ex.gold(m), budget_factor, budget_extra) for ex, m, _ in batch]
         forced = {}
-        if prefill_tokenizer is not None:
+        if boundaries is not None:
+            if len(batch) != 1 or not lm.is_byte:
+                raise ValueError("forced digit boundaries need a byte model and batch size 1")
+            ends = digits.prefill_flags(prompts[0], boundaries)
+            own = lm.prefill_patch_ends(prompts[0], add_bos=True)
+            changed = 0 if ends is None else sum(v is not None and v != o for v, o in zip(ends, own))
+            out = lm.generate(prompts, max_new_bytes=max(budgets), stop=stop, prefill_ends=ends,
+                              output_rule=digits.output_rule(boundaries) or digits.free_rule)
+            ex = batch[0][0]
+            start = prompts[0].encode("utf-8").rfind(ex.context.encode("utf-8")) + len(ex.left.encode("utf-8"))
+            span = range(start, start + len(ex.span.encode("utf-8")))
+            forced = {"boundaries": boundaries, "prefill_changed": changed, "out_changed": out.forced_out,
+                      "span_patch_ends": [own[i] if ends is None or ends[i] is None else ends[i] for i in span],
+                      "out_patch_ends": out.patch_ends}
+        elif prefill_tokenizer is not None:
             if len(batch) != 1:
                 raise ValueError("forced prefill boundaries need batch size 1")
             ends, changed = parent_prefill(lm, prompts[0], prefill_tokenizer)

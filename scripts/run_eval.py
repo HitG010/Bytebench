@@ -8,10 +8,18 @@
     python scripts/run_eval.py --config configs/t1_canonical.yaml --limit 100   # canonical v2 pilot
     python scripts/run_eval.py --config configs/t2_main.yaml --offset 100 --triplets bwen8b --roles final \
         --device split --dtype float16 --shard-dir /kaggle/working/shards --output-dir results/main_8b   # 8B run
+    python scripts/run_eval.py --config configs/strings_main.yaml --offset 150 --where format=digits \
+        length=14,18,22 --roles final --digit-patches own digit1 shift --no-score-gold \
+        --output-dir results/force_digits   # forced digit boundaries (docs/preregistration_force_digits.md)
 
 ``--prefill-boundaries parent`` gives Bolmo the parent's token ends as prefill boundaries (output
 patches stay its own). Before each model, the first ``--check`` prompts must give the same output
 when the model's own prefill boundaries are forced.
+
+``--digit-patches`` runs byte models once per condition of ``bytebench.digits`` (forced patch ends on
+digit runs, in the prompt and/or the output) and writes each condition to <output dir>/<condition>/.
+Before each model, the first ``--check`` prompts must give the same output with the forcing mechanisms
+and nothing forced (``check_digit_forcing``).
 """
 
 from __future__ import annotations
@@ -22,9 +30,10 @@ from pathlib import Path
 
 import yaml
 
+from bytebench.digits import DIGIT_CONDITIONS
 from bytebench.models import default_device, load_model, load_specs
 from bytebench.prompts import build_prompt, select_shots
-from bytebench.runner import byte_budget, check_prefill_forcing, output_path, run_model
+from bytebench.runner import byte_budget, check_digit_forcing, check_prefill_forcing, output_path, run_model
 from bytebench.schema import load_examples
 
 
@@ -50,6 +59,8 @@ def main() -> None:
     ap.add_argument("--output-dir", default=None, help="default: output_dir from the config")
     ap.add_argument("--prefill-boundaries", choices=["own", "parent"], default="own",
                     help="byte models: prefill patch boundaries (parent: the parent's token ends)")
+    ap.add_argument("--digit-patches", nargs="+", choices=DIGIT_CONDITIONS, default=None,
+                    help="byte models: forced patch ends on digit runs; one run per condition")
     ap.add_argument("--no-score-gold", action="store_true", help="skip the gold scoring (forced decoding)")
     ap.add_argument("--shots", choices=["clean", "matched"], default=None, help="default: prompt.shots from the config, else clean")
     ap.add_argument("--check", type=int, default=20, help="with --prefill-boundaries: test the forcing on N prompts first")
@@ -93,10 +104,25 @@ def main() -> None:
             (parent,) = load_specs(triplets=[t], roles=["parent"])
             prefill_tokenizer[t] = AutoTokenizer.from_pretrained(parent.repo, revision=parent.revision)
 
+    if args.digit_patches and (prefill_tokenizer or any(spec.kind != "byte" for spec in specs) or dec["batch_size"] != 1):
+        raise SystemExit("--digit-patches: byte models and batch size 1 only, not with --prefill-boundaries")
+    out_dir = args.output_dir or cfg["output_dir"]
+
     for spec in specs:
         lm = load_model(spec, device=args.device, dtype=args.dtype, mlstm_backend=args.mlstm_backend,
                         shard_dir=args.shard_dir)
         try:
+            if args.digit_patches:
+                mode = (args.modes or prm["modes"])[0]
+                check = Path(out_dir) / "checks" / f"{spec.name}.jsonl"
+                check.parent.mkdir(parents=True, exist_ok=True)
+                with open(check, "w") as f:
+                    for ex in examples[: args.check]:
+                        prompt = build_prompt(ex, select_shots(shot_pool, ex, prm["n_shots"], cfg["seed"]), mode)
+                        budget = byte_budget(ex.gold(mode), dec["max_new_bytes_factor"], dec["max_new_bytes_extra"])
+                        raw = check_digit_forcing(lm, prompt, budget, dec["stop"])
+                        f.write(json.dumps({"key": ex.key, "mode": mode, "raw": raw}, ensure_ascii=False) + "\n")
+                print(f"[{spec.name}] digit forcing check passed on {args.check} prompts -> {check}", flush=True)
             if prefill_tokenizer and args.check:
                 # The free outputs are saved, to compare them with the run that used the own boundaries.
                 mode = (args.modes or prm["modes"])[0]
@@ -109,24 +135,26 @@ def main() -> None:
                         raw = check_prefill_forcing(lm, prompt, budget, dec["stop"])
                         f.write(json.dumps({"key": ex.key, "mode": mode, "raw": raw}, ensure_ascii=False) + "\n")
                 print(f"[{spec.name}] prefill forcing check passed on {args.check} prompts -> {check}", flush=True)
-            run_model(
-                lm,
-                examples,
-                shot_pool=shot_pool,
-                out_path=output_path(args.output_dir or cfg["output_dir"], spec.name, task),
-                modes=args.modes or prm["modes"],
-                n_shots=prm["n_shots"],
-                shot_seed=cfg["seed"],
-                batch_size=dec["batch_size"],
-                stop=dec["stop"],
-                budget_factor=dec["max_new_bytes_factor"],
-                budget_extra=dec["max_new_bytes_extra"],
-                score_gold=dec.get("score_gold", False) and not args.no_score_gold,
-                prefill_tokenizer=prefill_tokenizer.get(spec.triplet),
-                shots=args.shots or prm.get("shots", "clean"),
-                noisy_shots=prm.get("noisy_shots"),
-                deadline=args.deadline,
-            )
+            for condition in args.digit_patches or [None]:
+                run_model(
+                    lm,
+                    examples,
+                    shot_pool=shot_pool,
+                    out_path=output_path(Path(out_dir) / condition if condition else out_dir, spec.name, task),
+                    modes=args.modes or prm["modes"],
+                    n_shots=prm["n_shots"],
+                    shot_seed=cfg["seed"],
+                    batch_size=dec["batch_size"],
+                    stop=dec["stop"],
+                    budget_factor=dec["max_new_bytes_factor"],
+                    budget_extra=dec["max_new_bytes_extra"],
+                    score_gold=dec.get("score_gold", False) and not args.no_score_gold,
+                    prefill_tokenizer=prefill_tokenizer.get(spec.triplet),
+                    shots=args.shots or prm.get("shots", "clean"),
+                    noisy_shots=prm.get("noisy_shots"),
+                    deadline=args.deadline,
+                    boundaries=condition,
+                )
         finally:
             lm.unload()
 
