@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Iterable, Sequence
 
 from . import digits
+from .swap import SWAP_CONDITIONS, swap_patches
 from .metrics import clean_prediction, score, strip_marks
 from .perturb import PerturbSpec
 from .prompts import answer_text, build_prompt, select_matched_shots, select_shots, shots_label
@@ -67,6 +68,17 @@ def check_digit_forcing(lm, prompt: str, max_new_bytes: int, stop: str = "\n") -
     return free
 
 
+def check_swap_noop(lm, prompt: str, max_new_bytes: int, stop: str = "\n") -> str:
+    """Generation through the patch-swap code with an empty table must give the free output
+    (docs/preregistration_patch_swap.md). Returns the free output."""
+    free = lm.generate([prompt], max_new_bytes, stop).texts[0]
+    with swap_patches(lm, {}, "io") as sw:
+        out = lm.generate([prompt], max_new_bytes, stop).texts[0]
+    if out != free or sw.swapped_in or sw.swapped_out or not sw.patches_in:
+        raise RuntimeError(f"the swap code without a table changed the output: {out!r} vs {free!r}")
+    return free
+
+
 def _done_keys(path: Path) -> set[str]:
     if not path.exists():
         return set()
@@ -114,13 +126,18 @@ def run_model(
     noisy_shots: int | None = None,
     deadline: float | None = None,
     boundaries: str | None = None,
+    swap: str | None = None,
+    swap_table: dict | None = None,
 ) -> int:
     """``prefill_tokenizer``: if given, byte models use its token ends as prefill boundaries (batch size 1).
     ``shots``: clean (the same clean shots for every draw) or matched (``_jobs``); ``noisy_shots``:
     with matched shots, how many show the noise (default: all). ``deadline``: Unix time after which no
     new batch starts; a later run continues from the records (Kaggle stops a kernel at 12 hours).
     ``boundaries``: byte models, batch size 1: forced patch ends on digit runs (``bytebench.digits``); the
-    record holds the condition, the forced flags and the output patch ends."""
+    record holds the condition, the forced flags and the output patch ends.
+    ``swap`` (a key of ``bytebench.swap.SWAP_CONDITIONS``) with ``swap_table``: byte models, batch size 1: the
+    Transformer reads the parent's embeddings for the patches in the table (``own``: an empty table); the record
+    holds the condition and the numbers of patches and of swapped patches."""
     out_path = Path(out_path)
     done = _done_keys(out_path)
     label = lambda sp: "clean" if sp is None else shots_label(sp)  # noqa: E731
@@ -140,7 +157,15 @@ def run_model(
         ]
         budgets = [byte_budget(ex.gold(m), budget_factor, budget_extra) for ex, m, _ in batch]
         forced = {}
-        if boundaries is not None:
+        if swap is not None:
+            if len(batch) != 1 or not lm.is_byte:
+                raise ValueError("the patch swap needs a byte model and batch size 1")
+            scope = SWAP_CONDITIONS[swap]
+            with swap_patches(lm, swap_table if scope else {}, scope or "io") as sw:
+                out = lm.generate(prompts, max_new_bytes=max(budgets), stop=stop)
+            forced = {"swap": swap, "patches_in": sw.patches_in, "swapped_in": sw.swapped_in,
+                      "patches_out": sw.patches_out, "swapped_out": sw.swapped_out}
+        elif boundaries is not None:
             if len(batch) != 1 or not lm.is_byte:
                 raise ValueError("forced digit boundaries need a byte model and batch size 1")
             ends = digits.prefill_flags(prompts[0], boundaries)

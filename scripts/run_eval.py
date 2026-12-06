@@ -11,6 +11,9 @@
     python scripts/run_eval.py --config configs/strings_main.yaml --offset 150 --where format=digits \
         length=14,18,22 --roles final --digit-patches own digit1 shift --no-score-gold \
         --output-dir results/force_digits   # forced digit boundaries (docs/preregistration_force_digits.md)
+    python scripts/run_eval.py --config configs/strings_main.yaml --offset 150 --where format=digits \
+        --roles stage1 final --patch-swap own swap_in swap_out swap_io --no-score-gold \
+        --output-dir results/patch_swap   # patch-vector swap (docs/preregistration_patch_swap.md)
 
 ``--prefill-boundaries parent`` gives Bolmo the parent's token ends as prefill boundaries (output
 patches stay its own). Before each model, the first ``--check`` prompts must give the same output
@@ -20,6 +23,11 @@ when the model's own prefill boundaries are forced.
 digit runs, in the prompt and/or the output) and writes each condition to <output dir>/<condition>/.
 Before each model, the first ``--check`` prompts must give the same output with the forcing mechanisms
 and nothing forced (``check_digit_forcing``).
+
+``--patch-swap`` runs byte models once per condition of ``bytebench.swap.SWAP_CONDITIONS``: the Transformer reads
+the parent's input embeddings for the digit patches (1 to 3 digits) in the prompt and/or the output. The parent's
+embedding matrix comes from its safetensors file. Each condition writes to <output dir>/<condition>/. Before each
+model, the first ``--check`` prompts must give the free output through the swap code with an empty table.
 """
 
 from __future__ import annotations
@@ -33,7 +41,9 @@ import yaml
 from bytebench.digits import DIGIT_CONDITIONS
 from bytebench.models import default_device, load_model, load_specs
 from bytebench.prompts import build_prompt, select_shots
-from bytebench.runner import byte_budget, check_digit_forcing, check_prefill_forcing, output_path, run_model
+from bytebench.runner import (byte_budget, check_digit_forcing, check_prefill_forcing, check_swap_noop, output_path,
+                              run_model)
+from bytebench.swap import N_DIGIT_PIECES, SWAP_CONDITIONS, load_parent_embeddings, parent_table
 from bytebench.schema import load_examples
 
 
@@ -61,6 +71,8 @@ def main() -> None:
                     help="byte models: prefill patch boundaries (parent: the parent's token ends)")
     ap.add_argument("--digit-patches", nargs="+", choices=DIGIT_CONDITIONS, default=None,
                     help="byte models: forced patch ends on digit runs; one run per condition")
+    ap.add_argument("--patch-swap", nargs="+", choices=list(SWAP_CONDITIONS), default=None,
+                    help="byte models: the parent's embeddings for digit patches; one run per condition")
     ap.add_argument("--no-score-gold", action="store_true", help="skip the gold scoring (forced decoding)")
     ap.add_argument("--shots", choices=["clean", "matched"], default=None, help="default: prompt.shots from the config, else clean")
     ap.add_argument("--check", type=int, default=20, help="with --prefill-boundaries: test the forcing on N prompts first")
@@ -106,7 +118,23 @@ def main() -> None:
 
     if args.digit_patches and (prefill_tokenizer or any(spec.kind != "byte" for spec in specs) or dec["batch_size"] != 1):
         raise SystemExit("--digit-patches: byte models and batch size 1 only, not with --prefill-boundaries")
+    if args.patch_swap and (args.digit_patches or prefill_tokenizer or any(spec.kind != "byte" for spec in specs)
+                            or dec["batch_size"] != 1):
+        raise SystemExit("--patch-swap: byte models and batch size 1 only, not with other forcing options")
     out_dir = args.output_dir or cfg["output_dir"]
+    swap_tables = {}
+    if args.patch_swap:
+        from transformers import AutoTokenizer
+
+        for t in sorted({spec.triplet for spec in specs}):
+            (parent,) = load_specs(triplets=[t], roles=["parent"])
+            emb = load_parent_embeddings(parent.repo, parent.revision)
+            tok = AutoTokenizer.from_pretrained(parent.repo, revision=parent.revision)
+            swap_tables[t] = {k: v.clone() for k, v in parent_table(tok, emb).items()}
+            del emb
+            if len(swap_tables[t]) != N_DIGIT_PIECES:
+                raise SystemExit(f"{t}: {len(swap_tables[t])} digit pieces are parent tokens, expected {N_DIGIT_PIECES}")
+            print(f"[{t}] parent embeddings of {len(swap_tables[t])} digit pieces from {parent.repo}", flush=True)
 
     for spec in specs:
         lm = load_model(spec, device=args.device, dtype=args.dtype, mlstm_backend=args.mlstm_backend,
@@ -123,6 +151,17 @@ def main() -> None:
                         raw = check_digit_forcing(lm, prompt, budget, dec["stop"])
                         f.write(json.dumps({"key": ex.key, "mode": mode, "raw": raw}, ensure_ascii=False) + "\n")
                 print(f"[{spec.name}] digit forcing check passed on {args.check} prompts -> {check}", flush=True)
+            if args.patch_swap:
+                mode = (args.modes or prm["modes"])[0]
+                check = Path(out_dir) / "checks" / f"{spec.name}.jsonl"
+                check.parent.mkdir(parents=True, exist_ok=True)
+                with open(check, "w") as f:
+                    for ex in examples[: args.check]:
+                        prompt = build_prompt(ex, select_shots(shot_pool, ex, prm["n_shots"], cfg["seed"]), mode)
+                        budget = byte_budget(ex.gold(mode), dec["max_new_bytes_factor"], dec["max_new_bytes_extra"])
+                        raw = check_swap_noop(lm, prompt, budget, dec["stop"])
+                        f.write(json.dumps({"key": ex.key, "mode": mode, "raw": raw}, ensure_ascii=False) + "\n")
+                print(f"[{spec.name}] swap check passed on {args.check} prompts -> {check}", flush=True)
             if prefill_tokenizer and args.check:
                 # The free outputs are saved, to compare them with the run that used the own boundaries.
                 mode = (args.modes or prm["modes"])[0]
@@ -135,7 +174,8 @@ def main() -> None:
                         raw = check_prefill_forcing(lm, prompt, budget, dec["stop"])
                         f.write(json.dumps({"key": ex.key, "mode": mode, "raw": raw}, ensure_ascii=False) + "\n")
                 print(f"[{spec.name}] prefill forcing check passed on {args.check} prompts -> {check}", flush=True)
-            for condition in args.digit_patches or [None]:
+            runs = [("boundaries", c) for c in args.digit_patches or []] + [("swap", c) for c in args.patch_swap or []]
+            for kind, condition in runs or [(None, None)]:
                 run_model(
                     lm,
                     examples,
@@ -153,7 +193,9 @@ def main() -> None:
                     shots=args.shots or prm.get("shots", "clean"),
                     noisy_shots=prm.get("noisy_shots"),
                     deadline=args.deadline,
-                    boundaries=condition,
+                    boundaries=condition if kind == "boundaries" else None,
+                    swap=condition if kind == "swap" else None,
+                    swap_table=swap_tables.get(spec.triplet),
                 )
         finally:
             lm.unload()
