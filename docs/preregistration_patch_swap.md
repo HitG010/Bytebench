@@ -194,4 +194,11 @@ tables of section 6.3.
 
 ## 12. Deviations
 
-None yet.
+Written on 7 December 2026, after the runs. Results: `docs/main_patch_swap.md`.
+
+- No change of the predictions, the tests, the items or the settings.
+- 1B kernel: the first version stopped after 0.07 h, because the download of Bolmo-1B-Stage1 from Hugging Face timed
+  out before any prompt ran. Version 2 of the same kernel ran the same two commands with the same code build
+  (`build-20ecf82933b2`).
+- E2: the estimate (+0.050) equals the margin. Section 7 has no rule for this case; `docs/main_patch_swap.md`
+  (section 6) reports the result as it is.
