@@ -161,7 +161,7 @@ def _empty_model(spec: ModelSpec, dtype: torch.dtype | None = None) -> torch.nn.
     from accelerate import init_empty_weights
     from transformers import AutoConfig, AutoModelForCausalLM
 
-    remote = spec.kind == "byte"
+    remote = spec.kind != "subword"  # Bolmo family and TFree-HAT
     config = AutoConfig.from_pretrained(spec.repo, revision=spec.revision, trust_remote_code=remote)
     if remote:  # the class from the pinned revision (from_config would not pin the code)
         from transformers.dynamic_module_utils import get_class_from_dynamic_module
@@ -675,9 +675,15 @@ def load_model(spec: ModelSpec, device: str = "cuda", dtype: str = "auto", mlstm
     """Load one model. ``mlstm_backend``: auto (Bolmo's own choice), triton or native (byte models only).
 
     ``device="split"``: one model over all visible GPUs (module docstring). ``shard_dir``: load the
-    checkpoint shard by shard through this folder (``load_streamed``), for a small disk.
+    checkpoint shard by shard through this folder (``load_streamed``), for a small disk. TFree-HAT models
+    (kind "hat") load through ``bytebench.hat.load_hat``.
     """
     from transformers import AutoModelForCausalLM, AutoTokenizer
+
+    if spec.kind == "hat":
+        from .hat import load_hat
+
+        return load_hat(spec, device=device, dtype=dtype, shard_dir=shard_dir)
 
     split = device == "split"
     n_gpus = torch.cuda.device_count() if split else 1

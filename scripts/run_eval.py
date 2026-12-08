@@ -24,6 +24,10 @@ digit runs, in the prompt and/or the output) and writes each condition to <outpu
 Before each model, the first ``--check`` prompts must give the same output with the forcing mechanisms
 and nothing forced (``check_digit_forcing``).
 
+TFree-HAT models (kind "hat", ``bytebench.hat``): before each model, the model-card example and the first ``--check``
+prompts run through HAT's cached and uncached generation, and both outputs go to <output dir>/checks/<model>.jsonl.
+HAT has no gold scoring: use ``--no-score-gold``.
+
 ``--patch-swap`` runs byte models once per condition of ``bytebench.swap.SWAP_CONDITIONS``: the Transformer reads
 the parent's input embeddings for the digit patches (1 to 3 digits) in the prompt and/or the output. The parent's
 embedding matrix comes from its safetensors file. Each condition writes to <output dir>/<condition>/. Before each
@@ -39,6 +43,7 @@ from pathlib import Path
 import yaml
 
 from bytebench.digits import DIGIT_CONDITIONS
+from bytebench.hat import CARD_PROMPT
 from bytebench.models import default_device, load_model, load_specs
 from bytebench.prompts import build_prompt, select_shots
 from bytebench.runner import (byte_budget, check_digit_forcing, check_prefill_forcing, check_swap_noop, output_path,
@@ -121,6 +126,8 @@ def main() -> None:
     if args.patch_swap and (args.digit_patches or prefill_tokenizer or any(spec.kind != "byte" for spec in specs)
                             or dec["batch_size"] != 1):
         raise SystemExit("--patch-swap: byte models and batch size 1 only, not with other forcing options")
+    if any(spec.kind == "hat" for spec in specs) and dec.get("score_gold", False) and not args.no_score_gold:
+        raise SystemExit("TFree-HAT has no gold scoring: add --no-score-gold")
     out_dir = args.output_dir or cfg["output_dir"]
     swap_tables = {}
     if args.patch_swap:
@@ -140,6 +147,24 @@ def main() -> None:
         lm = load_model(spec, device=args.device, dtype=args.dtype, mlstm_backend=args.mlstm_backend,
                         shard_dir=args.shard_dir)
         try:
+            if spec.kind == "hat" and args.check:
+                mode = (args.modes or prm["modes"])[0]
+                check = Path(out_dir) / "checks" / f"{spec.name}.jsonl"
+                check.parent.mkdir(parents=True, exist_ok=True)
+                same = 0
+                with open(check, "w") as f:
+                    card = lm.cache_check(CARD_PROMPT, 300, stop=None, template=True)
+                    f.write(json.dumps({"key": "model-card", "prompt": CARD_PROMPT, **card}, ensure_ascii=False) + "\n")
+                    print(f"[{spec.name}] model card example: {card['cached']!r}", flush=True)
+                    for ex in examples[: args.check]:
+                        prompt = build_prompt(ex, select_shots(shot_pool, ex, prm["n_shots"], cfg["seed"]), mode)
+                        budget = byte_budget(ex.gold(mode), dec["max_new_bytes_factor"], dec["max_new_bytes_extra"])
+                        row = lm.cache_check(prompt, budget, dec["stop"])
+                        same += row["same"]
+                        f.write(json.dumps({"key": ex.key, "mode": mode, "gold": ex.gold(mode), **row},
+                                           ensure_ascii=False) + "\n")
+                print(f"[{spec.name}] cache check: cached and uncached agree on {same} of {len(examples[: args.check])} prompts"
+                      f" (model card: {card['same']}) -> {check}", flush=True)
             if args.digit_patches:
                 mode = (args.modes or prm["modes"])[0]
                 check = Path(out_dir) / "checks" / f"{spec.name}.jsonl"

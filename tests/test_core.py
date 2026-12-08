@@ -184,10 +184,21 @@ def test_every_model_is_pinned():
     from bytebench.specs import load_specs
 
     specs = load_specs()
-    assert len(specs) == 12
+    assert len(specs) == 15  # four triplets; TFree-HAT 8B (parent, final) and 7B (final only)
     assert all(s.revision and len(s.revision) == 40 for s in specs)
     assert {s.kind for s in specs if s.role == "parent"} == {"subword"}
-    assert {s.kind for s in specs if s.role != "parent"} == {"byte"}
+    assert {s.kind for s in specs if s.role != "parent"} == {"byte", "hat"}
+    assert {s.triplet for s in specs if s.kind == "hat"} == {"hat8b", "hat7b"}
+
+
+def test_sets_may_lack_a_role():
+    import pytest
+
+    from bytebench.specs import load_specs
+
+    assert [s.name for s in load_specs(triplets=["hat8b", "hat7b"])] == ["hat8b-parent", "hat8b-final", "hat7b-final"]
+    with pytest.raises(ValueError):
+        load_specs(triplets=["hat7b"], roles=["parent"])
 
 
 def test_runner_records_gold_scores(tmp_path):

@@ -37,6 +37,23 @@ triplets:
       Old names allenai/Llama-B-8B(-Stage1) redirect here. Blama is not gated, but its tokenizer loads
       meta-llama/Meta-Llama-3-8B, which is gated: accept the Llama 3 license and run `hf auth login`.
 
+  # Generality test: another retrofit method and a byte model trained from scratch (Aleph Alpha's TFree-HAT; Open
+  # Aleph License, non-commercial research use). HAT groups the bytes into words (hat-splitter, at most 100 bytes),
+  # not into the parent's tokens, and has no Stage-1 model. Its code needs FlashAttention-2 and bfloat16:
+  # bytebench.hat replaces the attention kernels. Revisions checked with the Hugging Face API on 2026-12-08.
+  hat8b:
+    parent: {repo: meta-llama/Llama-3.1-8B, kind: subword, revision: d04e592bb4f6aa9cfee91e2e20afa771667e1d4b}
+    final: {repo: Aleph-Alpha/llama-3_1-8b-tfree-hat-base, kind: hat, revision: fd7ab04c27be33baea22d7ec5921ec2fa9b673d3}
+    notes: >
+      The backbone starts from Llama 3.1 8B base and was trained further with the HAT encoder and decoder (English
+      and German). The parent is gated separately from Llama 3: accept the Llama 3.1 license.
+
+  hat7b:
+    final: {repo: Aleph-Alpha-Research/tfree-hat-pretrained-7b-base, kind: hat, revision: c4797ee9ad934afd5adb27b490d0a3b1d84e4895}
+    notes: >
+      Trained from scratch with the HAT architecture (English and German), so it has no parent tokenizer. The same
+      model code as hat8b; its config adds query-key normalization.
+
 # The byte models' tokenizer code loads these repos at their latest commit; it cannot be pinned
 # from outside. Record the commits used, and let scripts/check_repos.py warn if they move.
 source_tokenizers:

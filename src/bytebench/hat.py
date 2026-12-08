@@ -18,12 +18,18 @@ semantics of FlashAttention >= 2.1 as ``transformers`` 4.57 calls it:
   each query attends to keys at most W - 1 positions away (``window_size = (W - 1, W - 1)``), inside its sequence.
 
 Dropout, soft-capping and padding masks are not supported (TFree-HAT inference uses none).
+
+``load_hat`` loads a TFree-HAT model (configs/models.yaml, kind "hat") in bfloat16, the released dtype, with these
+replacements, split over two GPUs if needed; ``HATModel`` gives it the interface of ``bytebench.models.LoadedModel``
+for the runner. TFree-HAT reads UTF-8 bytes and groups them into words with hat-splitter: the backbone reads one
+vector per word of at most 100 bytes, so a digit string without spaces or hyphens is one word.
 """
 
 from __future__ import annotations
 
 import importlib.machinery
 import sys
+import time
 import types
 
 import torch
@@ -172,3 +178,141 @@ def patch_loaded(model) -> int:
                 setattr(mod, name, fn)
                 changed += 1
     return changed
+
+
+# --- loading and generation -------------------------------------------------------------------------------------
+
+CARD_PROMPT = "When was Rome founded?"  # the inference example of the model cards (with the Llama template)
+
+
+def hat_device_map(model: torch.nn.Module, n_gpus: int) -> dict[str, int]:
+    """Device map that divides the backbone layers over ``n_gpus`` GPUs (contiguous blocks, about the same number of
+    parameters on each GPU). The byte encoder, the byte decoder, the connectors and the head stay on GPU 0: HAT's code
+    creates some of their parameters on "cuda" (GPU 0), and its generate() calls them directly. accelerate's hooks
+    move the activations between the GPUs at each backbone layer."""
+    from .models import balance_layers
+
+    size = lambda m: sum(p.numel() for p in m.parameters())  # noqa: E731
+    layers = model.backbone.layers
+    sizes = [size(layer) for layer in layers]
+    gpus = balance_layers(size(model) - sum(sizes), sizes, n_gpus)
+    device_map = {name: 0 for name, _ in model.named_children() if name != "backbone"}
+    device_map |= {f"backbone.{name}": 0 for name, _ in model.backbone.named_children() if name != "layers"}
+    device_map |= {f"backbone.layers.{i}": g for i, g in enumerate(gpus)}
+    return device_map
+
+
+def load_hat(spec, device: str = "split", dtype: str = "auto", shard_dir: str | None = None) -> "HATModel":
+    """Load a TFree-HAT model in bfloat16 with the replacement attention (``install``).
+
+    ``device``: "split" (all visible GPUs; an 8B model in bfloat16 needs two T4s) or one device such as "cuda:0".
+    HAT's code creates some layers on "cuda", so it runs only on CUDA GPUs. ``shard_dir``: load the checkpoint one
+    shard at a time through this folder (``bytebench.models.load_streamed``).
+    """
+    from transformers import AutoModelForCausalLM
+
+    from .models import _empty_model, load_streamed
+
+    if dtype not in ("auto", "bfloat16"):
+        raise ValueError("TFree-HAT runs in bfloat16 only: its code creates several layers in bfloat16")
+    if not torch.cuda.is_available():
+        raise RuntimeError("TFree-HAT's code creates layers on 'cuda': it needs a CUDA GPU")
+    install()
+    split = device == "split"
+    n_gpus = torch.cuda.device_count() if split else 1
+    if split and n_gpus < 2:
+        raise RuntimeError(f"device=split needs 2 or more GPUs, found {n_gpus}")
+    if split:
+        device_map = hat_device_map(_empty_model(spec, torch.bfloat16), n_gpus)
+    else:
+        device_map = {"": device}
+    if shard_dir is not None:
+        model = load_streamed(spec, torch.bfloat16, device_map, shard_dir)
+    else:
+        model = AutoModelForCausalLM.from_pretrained(spec.repo, revision=spec.revision, trust_remote_code=True,
+                                                     dtype=torch.bfloat16, device_map=device_map)
+    patch_loaded(model)
+    names = {(type(m).__module__, n) for m in model.modules() for n in ("_flash_attention_forward", "flash_attn_varlen_func")
+             if hasattr(sys.modules[type(m).__module__], n)}
+    wrong = [f"{mod}.{n}" for mod, n in names
+             if getattr(sys.modules[mod], n) not in (flash_attention_forward, flash_attn_varlen_func)]
+    if len(names) < 2 or wrong:
+        raise RuntimeError(f"the replacement attention is not in place: {len(names)} names found, wrong: {wrong}")
+    model.eval()
+    lm = HATModel(spec, model, "cuda:0" if split or device == "cuda" else device)
+    if split:
+        lm.sync_devices = [f"cuda:{i}" for i in range(n_gpus)]
+    return lm
+
+
+class HATModel:
+    """The ``bytebench.models.LoadedModel`` interface for a TFree-HAT model: one prompt at a time, through HAT's own
+    generate() with its cache, greedy, without the Llama chat template (as the base models of the other sets)."""
+
+    dtype = torch.bfloat16
+
+    def __init__(self, spec, model, device: str):
+        self.spec, self.model, self.device = spec, model, device
+        self.sync_devices = [device]
+
+    def encode(self, text: str) -> list[int]:
+        """The bytes that HAT's encoder reads (vocabulary of 256 bytes, no special tokens)."""
+        return list(text.encode("utf-8"))
+
+    def n_units(self, text: str) -> int:
+        return len(self.encode(text))
+
+    def words(self, text: str) -> list[str]:
+        """HAT's words (the backbone positions) for ``text``, as hat-splitter gives them."""
+        return [bytes(w).decode("utf-8", errors="replace") for w in self.model.splitter.encode(text)]
+
+    def _sync(self) -> None:
+        from .models import _sync
+
+        for device in self.sync_devices:
+            _sync(device)
+
+    def _inputs(self, prompt: str, template: bool = False):
+        return self.model._prepare_input(prompt, add_llama_template=template, device=torch.device(self.device))
+
+    @torch.no_grad()
+    def generate(self, prompts: list[str], max_new_bytes: int, stop: str = "\n", **kwargs):
+        """Greedy generation until ``stop`` or ``max_new_bytes`` (HAT counts bytes). HAT's generate() checks the stop
+        string after each word and cuts the text before it."""
+        from .models import BatchOutput
+
+        if kwargs:
+            raise ValueError(f"not supported for TFree-HAT: {sorted(kwargs)}")
+        if len(prompts) != 1:
+            raise ValueError("TFree-HAT runs one prompt at a time (batch size 1)")
+        input_ids, cum = self._inputs(prompts[0])
+        self._sync()
+        t0 = time.perf_counter()
+        out = self.model.generate(input_ids, max_new_bytes, cum, use_cache=True, stop_sequences=[stop])
+        self._sync()
+        return BatchOutput([out.completion_text], time.perf_counter() - t0)
+
+    @torch.no_grad()
+    def cache_check(self, prompt: str, max_new_bytes: int, stop: str | None = "\n", template: bool = False) -> dict:
+        """Generate ``prompt`` with HAT's cached and uncached paths. The uncached path runs the whole sequence again
+        for each byte; equal outputs show that the attention masks with a cache are right in the real model."""
+        input_ids, cum = self._inputs(prompt, template)
+        stops = [stop] if stop else None
+        a = self.model.generate(input_ids, max_new_bytes, cum, use_cache=True, stop_sequences=stops)
+        b = self.model.generate(input_ids, max_new_bytes, cum, use_cache=False, stop_sequences=stops)
+        la, lb = a.completion_logits.float(), b.completion_logits.float()
+        n = min(len(la), len(lb))
+        return {"cached": a.completion_text, "uncached": b.completion_text,
+                "same": a.completion_text == b.completion_text,
+                "max_logit_diff": float((la[:n] - lb[:n].to(la.device)).abs().max()) if n else None,
+                "prompt_bytes": int(input_ids.shape[1]), "prompt_words": int(cum.shape[0] - 1)}
+
+    def score_gold(self, prompt: str, continuation: str) -> dict:
+        raise NotImplementedError("gold scoring is not implemented for TFree-HAT: use --no-score-gold")
+
+    def unload(self) -> None:
+        import gc
+
+        del self.model
+        gc.collect()
+        torch.cuda.empty_cache()
