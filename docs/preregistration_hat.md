@@ -243,3 +243,7 @@ records with bfloat16 records.
 ## 13. Deviations
 
 Written after the freeze.
+
+- **Code build (8 December 2026, before the main kernel started).** The main kernel
+  (`devyashb/bytebench-strings-hat`, version 1) uses code build `bf2bae989264`, uploaded after the tag from the files
+  of the tag `prereg-hat`. This is a record, not a change of the design.
