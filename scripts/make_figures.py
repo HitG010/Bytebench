@@ -484,6 +484,31 @@ def probe_data(folder: str, data: str, blama: str | None = None) -> dict:
             "equivalence": None if eq is None else [eq[0].value, eq[0].lo, eq[0].hi, eq[0].n, eq[1]]}
 
 
+def hat_data(folder: str, blama_bf16: str, data: str) -> dict:
+    """String probe on the TFree-HAT models (docs/preregistration_hat.md): {model: {format: {length: EM}}} for
+    Llama 3.1 8B ("hat8b|parent"), TFree-HAT 8B ("hat8b|final") and TFree-HAT 7B ("hat7b|final"), and the tests G1
+    to G3 (G2 with the bfloat16 records of the Blama-8B set). Empty if the records are not here."""
+    from confirmatory_digits import METRIC, TASK, tables, with_meta
+    from confirmatory_hat import BLAMA, primary
+
+    if not (Path(folder) / TASK).exists() or not Path(data).exists():
+        return {}
+    rows = with_meta(load(Path(folder) / TASK), Path(data))
+    path = Path(blama_bf16) / TASK
+    blama = [r for r in with_meta(load(path), Path(data)) if r["triplet"] == BLAMA] if path.exists() else []
+    em, item = tables(rows + blama)
+    hat_ids = {r["id"] for r in rows}
+    item = {i: v for i, v in item.items() if i in hat_ids}
+    cells: dict = {}
+    for r in rows:
+        cells.setdefault(f"{r['triplet']}|{r['role']}", {}).setdefault(r["format"], {}).setdefault(
+            str(r["length"]), []).append(float(r[METRIC]))
+    acc = {m: {fmt: {n: float(np.mean(v)) for n, v in by.items()} for fmt, by in fmts.items()} for m, fmts in cells.items()}
+    tests = {h["name"]: [h["est"].value, h["est"].lo, h["est"].hi, h["est"].n, h["p"], h["verdict"]]
+             for h in primary(em, item)}
+    return {"accuracy": acc, "tests": tests}
+
+
 def fig_probe(data: dict, out: Path) -> None:
     """Exact match on plain digit strings by length: parent, Stage 1 and final model of each set; the final
     model also on the same digits with separators."""
@@ -650,12 +675,15 @@ def table_segmentation(seg: dict, out: Path) -> None:
     (out / "digits.tex").write_text("\n".join(full).rstrip() + "\n")
 
 
-def table_probe(probe: dict, out: Path) -> None:
+def table_probe(probe: dict, out: Path, hat: dict | None = None) -> None:
     """String probe (docs/preregistration_digits.md).
 
     probe.tex (appendix): exact match per format and length, for the three models of each set.
-    probe_tests.tex (appendix): the six primary tests and the equivalence test of the first probe, and the three
-    tests of the Blama-8B set (star: Holm p < 0.05).
+    probe_tests.tex (appendix): the six primary tests and the equivalence test of the first probe, the three
+    tests of the Blama-8B set (star: Holm p < 0.05) and, with the TFree-HAT records, G1 to G3 (star: p < 0.05;
+    one test of a direction, no Holm).
+    probe_hat.tex (appendix): exact match of the three models of the TFree-HAT probe, plain digits per length and
+    the other two formats over all lengths.
     """
     sizes = [s for s in PROBE_ORDER if s in probe["accuracy"]]
     label = {"digits": "Digits", "grouped": "With hyphens", "letters": "Letters"}
@@ -692,7 +720,29 @@ def table_probe(probe: dict, out: Path) -> None:
             v, lo, hi, _, holm_p, verdict = probe["tests"][h]
             star = "$^{*}$" if holm_p < 0.05 else ""
             lines.append(f"{h} & Blama-8B & {contrast} & {_num(v)} [{_num(lo)}, {_num(hi)}]{star} & {short[verdict]} \\\\")
+    if hat and hat.get("tests"):
+        lines.append("\\midrule")
+        zero = lambda x: "0.000" if abs(x) < 0.0005 else _num(x)  # noqa: E731
+        rows = {"G1": ("HAT 8B", "Equal", zero), "G2": ("HAT 8B", "Recipe", zero),
+                "G3": ("HAT 7B", "EM", lambda x: f"{x:.3f}")}
+        for h, (model, contrast, fmt) in rows.items():
+            if h in hat["tests"]:
+                v, lo, hi, _, p, verdict = hat["tests"][h]
+                star = "$^{*}$" if p is not None and p < 0.05 else ""
+                lines.append(f"{h} & {model} & {contrast} & {fmt(v)} [{fmt(lo)}, {fmt(hi)}]{star} & {short[verdict]} \\\\")
     (out / "probe_tests.tex").write_text("\n".join(lines) + "\n")
+
+    if hat and hat.get("accuracy"):
+        names = {"hat8b|parent": "Llama 3.1 8B", "hat8b|final": "TFree-HAT 8B", "hat7b|final": "TFree-HAT 7B"}
+        lines = []
+        for m, name in names.items():
+            acc = hat["accuracy"].get(m)
+            if not acc:
+                continue
+            digits = [f"{acc['digits'][n]:.3f}" for n in sorted(acc["digits"], key=int)]
+            pooled = [f"{np.mean(list(acc[fmt].values())):.3f}" for fmt in ("grouped", "letters")]
+            lines.append(f"{name} & " + " & ".join(digits + pooled) + " \\\\")
+        (out / "probe_hat.tex").write_text("\n".join(lines) + "\n")
 
 
 def table_language(seg: dict, out: Path) -> None:
@@ -726,6 +776,8 @@ def main() -> None:
                     help="output of scripts/exploratory_segmentation.py (Figure 2b, segmentation tables)")
     ap.add_argument("--probe", default="results/strings_main", help="string probe records (docs/preregistration_digits.md)")
     ap.add_argument("--probe-blama", default="results/strings_blama", help="string probe records of the Blama-8B set")
+    ap.add_argument("--probe-hat", default="results/strings_hat", help="string probe records of the TFree-HAT models")
+    ap.add_argument("--probe-blama-bf16", default="results/dtype_blama", help="bfloat16 records of the Blama-8B set (G2)")
     ap.add_argument("--probe-data", default="data/processed/tp_strings.jsonl")
     ap.add_argument("--out", default="paper/figures")
     ap.add_argument("--cached", action="store_true", help="plot from figure_data.json; do not compute again")
@@ -741,6 +793,7 @@ def main() -> None:
                 "shots": shots_data(args), "seven": seven_data(args),
                 "rq2": {"1B": rq2_data(args.canonical, "bolmo1b", "em_strict"), "8B": rq2_data(args.canonical_8b, "bwen8b", "em_nfc")}}
         data["probe"] = probe_data(args.probe, args.probe_data, args.probe_blama)
+        data["hat"] = hat_data(args.probe_hat, args.probe_blama_bf16, args.probe_data)
         cache.write_text(json.dumps(data, indent=1, ensure_ascii=False) + "\n")
     seg = json.loads(Path(args.segmentation).read_text())
     style()
@@ -758,7 +811,7 @@ def main() -> None:
     table_segmentation(seg, tables)
     table_language(seg, tables)
     if data.get("probe"):
-        table_probe(data["probe"], tables)
+        table_probe(data["probe"], tables, data.get("hat"))
     expl = json.loads(Path(args.exploratory).read_text())
     for task in ("t1", "t2"):
         table_effects(data["effects"], task, tables)
