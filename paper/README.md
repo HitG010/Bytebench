@@ -25,6 +25,7 @@ Every number in the text comes from one of these files:
 - Segmentation, final − parent retention, log-odds scale, carrier language, nukta letters in MASSIVE (exploratory): `results/exploratory/segmentation.md` (`python scripts/exploratory_segmentation.py`; `docs/exploratory_segmentation.md`).
 - String probe and bfloat16 check of the 7B set (preregistered): `docs/main_digits.md` (`python scripts/confirmatory_digits.py --results results/strings_main`; `python scripts/dtype_check_7b.py`).
 - String probe on the Blama-8B set (preregistered): `docs/main_blama.md` (`python scripts/confirmatory_blama.py`; `python scripts/dtype_check_blama.py`).
+- String probe on the TFree-HAT models (preregistered): `docs/main_hat.md` (`python scripts/confirmatory_hat.py`).
 
 ## Before submission
 

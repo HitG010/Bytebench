@@ -171,6 +171,7 @@ Note: The full T1 set has 36,256 perturbed items. Each item runs in two modes on
 - String probe (no noise, 900 new items per model, preregistered): `docs/main_digits.md`. On 180 plain digit strings of 14 to 22 digits, Bolmo-7B copies 56 and Bolmo-1B copies 102; their parents copy all 180 (final − parent −0.689 and −0.433). Bwen-8B and its parent copy all 180. With a hyphen after every four digits the deficit disappears. All seven predictions are supported. The Stage-1 models copy 0 (7B), 1 (1B) and 179 (8B) of the 180 strings.
 - Bfloat16 check of the 7B set (preregistered): `docs/main_digits.md`, section 7. The repeat disadvantage, the nukta disadvantage and the digit-string deficit of Bolmo-7B hold in bfloat16, the dtype of the released models.
 - String probe on the Blama-8B set (preregistered after the first probe): `docs/main_blama.md`. The Llama 3 tokenizer splits digit strings into tokens of three digits, as the OLMo tokenizers do. Blama-8B copies 117 of the 180 plain digit strings of 14 to 22 digits; its parent copies all 180 (final − parent −0.350 [−0.422, −0.283]). With hyphens the deficit disappears. All three predictions are supported, and the deficit holds in bfloat16 (−0.383 [−0.456, −0.317]). Thus the deficit occurs in two parent families that group digits, and at 8B with one tokenizer but not with the other. Blama needs access to the gated repository `meta-llama/Meta-Llama-3-8B`; `scripts/kaggle_token.py` gives a Kaggle kernel a token for it.
+- String probe on the TFree-HAT models (preregistered after the Blama-8B probe): `docs/main_hat.md`. TFree-HAT is a byte-level recipe whose splitter makes each digit string one word, so its units do not follow a parent's tokens. In bfloat16, TFree-HAT 8B (Llama 3.1 8B converted to HAT) copies 179 of the 180 plain digit strings of 14 to 22 digits and its parent all 180 (−0.006 [−0.017, 0.000], inside the margin of ±0.05); TFree-HAT 7B (no parent) copies all 180. All three predictions are supported. Thus the digit-string deficit belongs to the byteification recipe, not to byte-level models in general; the probe does not show which part of the recipe causes it.
 - Data documentation: `docs/dataset_card.md`. License: MIT (`LICENSE`).
 - To repeat the confirmatory tests on the main-run results:
 
@@ -180,6 +181,8 @@ Note: The full T1 set has 36,256 perturbed items. Each item runs in two modes on
   python scripts/confirmatory_t2.py --results results/t2_main
   python scripts/confirmatory_digits.py --results results/strings_main
   python scripts/dtype_check_7b.py
+  python scripts/confirmatory_blama.py
+  python scripts/confirmatory_hat.py
   ```
 
 ## Next tasks
